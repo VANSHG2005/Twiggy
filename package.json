@@ -1,0 +1,37 @@
+{
+  "name": "twiggy-genie",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Twiggy Genie — AI-Powered Food Ordering Platform with Remote MCP Integration (India AI Open Round 2)",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:packages": "npm run build --workspace=@twiggy/shared && npm run build --workspace=@twiggy/schemas && npm run build --workspace=@twiggy/guardrails && npm run build --workspace=@twiggy/database && npm run build --workspace=@twiggy/commerce",
+    "build:apps": "npm run build --workspace=@twiggy/mcp && npm run build --workspace=@twiggy/genie-agent && npm run build --workspace=@twiggy/api && npm run build --workspace=@twiggy/web",
+    "build": "npm run build:packages && npm run build:apps",
+    "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present",
+    "dev:api": "npm run dev --workspace=@twiggy/api",
+    "dev:mcp": "npm run dev --workspace=@twiggy/mcp",
+    "dev:web": "npm run dev --workspace=@twiggy/web",
+    "seed": "tsx scripts/seed.ts",
+    "eval": "tsx scripts/evaluate.ts",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "clean": "node -e \"const fs=require('fs'),p=require('path'); for(const d of ['packages','apps']){for(const e of fs.readdirSync(d)){const dist=path.join(d,e,'dist'); if(fs.existsSync(dist)) fs.rmSync(dist,{recursive:true,force:true});}}\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
