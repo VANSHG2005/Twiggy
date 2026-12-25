@@ -13,7 +13,9 @@
   "dependencies": {
     "@twiggy/commerce": "*",
     "@twiggy/database": "*",
+    "@twiggy/genie-agent": "*",
     "@twiggy/guardrails": "*",
+    "@twiggy/mcp": "*",
     "@twiggy/schemas": "*",
     "@twiggy/shared": "*",
     "cors": "^2.8.5",

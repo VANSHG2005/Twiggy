@@ -2,8 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { createCommerceContainer } from "@twiggy/commerce";
 import { connectDatabase, disconnectDatabase } from "@twiggy/database";
+import { GenieAgent } from "@twiggy/genie-agent";
+import { mountMcpEndpoint, type McpEndpointHandle } from "@twiggy/mcp";
 import { createLogger, loadConfig } from "@twiggy/shared";
 import { createApiApp } from "./app.js";
+import { createAuthMiddleware } from "./middleware/auth.js";
+import { createGenieRouter } from "./routes/genie.js";
 
 function loadDotEnv(): void {
   const candidates = [
@@ -44,10 +48,44 @@ async function main(): Promise<void> {
     });
   }
 
-  const app = createApiApp({ config, commerce });
+  // Always point GenieAgent at the mounted local /mcp endpoint on this server
+  // unless MCP_AGENT_URL is explicitly overridden to target standalone :4001.
+  const localMcpUrl =
+    process.env.MCP_AGENT_URL?.trim() ||
+    `http://127.0.0.1:${config.apiPort}/mcp`;
+
+  const agent = new GenieAgent({
+    config,
+    mcpUrl: localMcpUrl,
+  });
+
+  const requireAuth = createAuthMiddleware(commerce.authService);
+  const genieRouter = createGenieRouter({
+    agent,
+    preferenceService: commerce.preferenceService,
+    requireAuth,
+  });
+
+  let mcpHandle: McpEndpointHandle | null = null;
+  const app = createApiApp({
+    config,
+    commerce,
+    genieRouter,
+    mountMcp: (expressApp) => {
+      mcpHandle = mountMcpEndpoint(expressApp, {
+        commerce,
+        logger,
+        path: "/mcp",
+      });
+    },
+  });
+
   const server = app.listen(config.apiPort, () => {
-    logger.info("Twiggy Commerce API listening", {
+    logger.info("Twiggy Commerce API + Genie + MCP listening", {
       port: config.apiPort,
+      mcpEndpoint: `http://localhost:${config.apiPort}/mcp`,
+      agentMcpTarget: localMcpUrl,
+      llmProvider: agent.getActiveProvider(),
       evalTokenEnabled: config.evalTokenEnabled,
     });
   });
@@ -55,6 +93,7 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string) => {
     logger.info(`Received ${signal}, shutting down gracefully`);
     commerce.orderSimulator.stop();
+    await mcpHandle?.closeAll();
     server.close(async () => {
       await disconnectDatabase();
       process.exit(0);
