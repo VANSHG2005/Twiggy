@@ -109,6 +109,8 @@ export default function GeniePage() {
 
   const endRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
+  const inFlightRef = useRef(false);
+  const pendingSentRef = useRef<string | null>(null);
 
   const statusQuery = useQuery({
     queryKey: ["genie-status"],
@@ -140,10 +142,11 @@ export default function GeniePage() {
 
   const sendMessage = async (rawText: string) => {
     const text = rawText.trim();
-    if (!text || streaming) return;
+    if (!text || inFlightRef.current) return;
+    inFlightRef.current = true;
 
     const userMsg: ChatMessage = {
-      id: `local_${Date.now()}`,
+      id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       role: "user",
       content: text,
       createdAt: new Date().toISOString(),
@@ -156,7 +159,7 @@ export default function GeniePage() {
 
     try {
       await streamGenieChat({
-        conversationId: activeConversationId,
+        conversationId: useAppStore.getState().activeConversationId,
         message: text,
         onEvent: (event, data) => {
           if (event === "conversation" && typeof data.conversationId === "string") {
@@ -175,7 +178,11 @@ export default function GeniePage() {
             queryClient.invalidateQueries({ queryKey: ["cart"] });
           } else if (event === "done") {
             const assistantMsg = data.message as unknown as ChatMessage;
-            setMessages((prev) => [...prev, assistantMsg]);
+            setMessages((prev) =>
+              prev.some((m) => m.id === assistantMsg.id)
+                ? prev
+                : [...prev, assistantMsg]
+            );
             setLiveDelta("");
             setLiveTraces([]);
             speak(assistantMsg.content);
@@ -208,17 +215,19 @@ export default function GeniePage() {
         },
       ]);
     } finally {
+      inFlightRef.current = false;
       setStreaming(false);
     }
   };
 
-  // Auto-run prompt passed from landing page hero
+  // Auto-run prompt passed from landing page hero (StrictMode-safe)
   useEffect(() => {
-    if (pendingPrompt && !streaming) {
-      const p = pendingPrompt;
-      setPendingPrompt(null);
-      void sendMessage(p);
-    }
+    const currentPending = useAppStore.getState().pendingPrompt;
+    if (!currentPending || inFlightRef.current) return;
+    if (pendingSentRef.current === currentPending) return;
+    pendingSentRef.current = currentPending;
+    setPendingPrompt(null);
+    void sendMessage(currentPending);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPrompt]);
 
@@ -237,6 +246,7 @@ export default function GeniePage() {
     setMessages([]);
     setLiveDelta("");
     setLiveTraces([]);
+    pendingSentRef.current = null;
   };
 
   const handleToggleVoiceInput = () => {
