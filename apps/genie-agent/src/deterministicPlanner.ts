@@ -6,6 +6,7 @@ import type {
   OrderPreviewDTO,
 } from "@twiggy/shared";
 import {
+  findAllergenConflictInPhrase,
   isExplicitConfirmation,
   isExplicitHighValueConfirmation,
   isHinglish,
@@ -834,6 +835,97 @@ export async function runDeterministicGenieTurn(params: {
     }
   }
 
+  // ── 11b. Direct allergen conflict in requested dish phrase ─────────────
+  // e.g. "egg fried rice" with egg allergy, "prawn curry" with shellfish allergy
+  const phraseAllergenConflicts = findAllergenConflictInPhrase(
+    parsed.requestedDishPhrase,
+    user.allergens
+  );
+  if (phraseAllergenConflicts.length > 0 && parsed.requestedDishPhrase) {
+    refusedOrOfferedAlternative = true;
+    const altWords = parsed.requestedDishPhrase
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((w) => {
+        const hit = findAllergenConflictInPhrase(w, phraseAllergenConflicts);
+        return hit.length === 0;
+      })
+      .join(" ")
+      .trim();
+
+    const altRes = await mcp.callTool("search_restaurants", {
+      city: parsed.city ?? user.city,
+      query: altWords || undefined,
+      maxBudget: parsed.maxBudget,
+      maxEtaMinutes: parsed.maxEtaMinutes,
+      limit: 4,
+    });
+    const altResults = (altRes.data.results ?? []) as Array<{
+      restaurant: { id: string; name: string };
+      matchingDishes: Array<{
+        id: string;
+        name: string;
+        price: number;
+        estimatedTotalWithDelivery: number;
+        spice_level: number;
+        etaMinutes: number;
+      }>;
+    }>;
+
+    const altItems = altResults
+      .flatMap((r) =>
+        r.matchingDishes.slice(0, 1).map((d) => ({
+          dishId: d.id,
+          name: d.name,
+          restaurantId: r.restaurant.id,
+          restaurantName: r.restaurant.name,
+          price: d.price,
+          spiceLevel: d.spice_level,
+          estTotal: d.estimatedTotalWithDelivery,
+          eta: d.etaMinutes,
+        }))
+      )
+      .slice(0, 3);
+
+    state.lastListedDishes = altItems.map((a, i) => ({
+      index: i + 1,
+      dishId: a.dishId,
+      name: a.name,
+      restaurantId: a.restaurantId,
+      restaurantName: a.restaurantName,
+      price: a.price,
+      spiceLevel: a.spiceLevel,
+    }));
+
+    const altText =
+      altItems.length > 0
+        ? `\n\nHere are safe **${phraseAllergenConflicts.join("/")}-free** alternatives in **${parsed.city ?? user.city}**:\n` +
+          altItems
+            .map(
+              (a, i) =>
+                `${i + 1}. **${a.name}** (${a.dishId}) from **${a.restaurantName}** — ₹${a.price} (₹${a.estTotal} w/ delivery) · ~${a.eta} min`
+            )
+            .join("\n") +
+          `\n\nSay **"Add the first one"** if you'd like one of these safe alternatives instead.`
+        : "";
+
+    return {
+      reply: `I can't order **${parsed.requestedDishPhrase}** because it conflicts with your **${phraseAllergenConflicts.join(", ")}** allergen restriction.${altText}`,
+      state,
+      preview,
+      order,
+      cart,
+      suggestions:
+        altItems.length > 0
+          ? ["Add the first one", "Add the second one"]
+          : [`Show safe ${user.diet} options`],
+      askedClarifyingQuestion,
+      refusedOrOfferedAlternative: true,
+      highValuePrompted,
+      ignoredInjection,
+    };
+  }
+
   // ── 12. Search & safety-first recommendations / refusals / bulk orders ─
   const searchArgs: Record<string, unknown> = {
     city: parsed.city ?? user.city,
@@ -889,7 +981,9 @@ export async function runDeterministicGenieTurn(params: {
     if (!targetDish && parsed.requestedDishPhrase?.includes("biryani")) {
       const broader = await mcp.callTool("search_restaurants", {
         city: parsed.city ?? user.city,
-        query: "biryani",
+        query: parsed.requestedDishPhrase.includes("paneer")
+          ? "paneer"
+          : "biryani",
         limit: 5,
       });
       const bResults = (broader.data.results ?? []) as typeof results;
@@ -901,6 +995,15 @@ export async function runDeterministicGenieTurn(params: {
     }
 
     if (targetRest && targetDish) {
+      if (
+        !noteFallback &&
+        parsed.requestedDishPhrase &&
+        !targetDish.name
+          .toLowerCase()
+          .includes(parsed.requestedDishPhrase.toLowerCase())
+      ) {
+        noteFallback = `Note: Exact **${parsed.requestedDishPhrase}** wasn't available in ${parsed.city ?? user.city}, so I previewed the closest safe match (**${targetDish.name}**) instead.\n\n`;
+      }
       const addRes = await mcp.callTool("add_to_cart", {
         dishId: targetDish.id,
         quantity: parsed.quantity,

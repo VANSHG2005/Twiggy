@@ -163,7 +163,7 @@ export class GenieAgent {
       let totalCost = 0;
       let hasCost = false;
       let hasTokens = false;
-      let modelUsed = provider;
+      let modelUsed: string = provider;
       let preview: OrderPreviewDTO | null = null;
       let order: OrderDTO | null = null;
       let cart: CartDTO | null = null;

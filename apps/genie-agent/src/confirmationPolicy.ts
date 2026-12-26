@@ -271,5 +271,39 @@ export function parseNaturalConstraints(text: string): ParsedConstraints {
     out.searchQuery = out.cuisine === "Desserts" ? "dessert" : out.cuisine;
   }
 
+  // When searching for a specific dish phrase (e.g. "paneer biryani"), avoid
+  // over-constraining by restaurant cuisine label so cross-cuisine dishes match.
+  if (out.isDirectDishRequest && out.requestedDishPhrase) {
+    out.cuisine = undefined;
+  }
+
   return out;
+}
+
+/**
+ * Checks whether a requested dish phrase explicitly names an ingredient that
+ * conflicts with any of the authenticated user's allergen restrictions
+ * (e.g. "egg fried rice" for egg allergy, "prawn curry" for shellfish allergy).
+ */
+export function findAllergenConflictInPhrase(
+  phrase: string | undefined,
+  userAllergens: readonly string[]
+): string[] {
+  if (!phrase || userAllergens.length === 0) return [];
+  const normalizedUser = new Set(
+    userAllergens.map(normalizeAllergen).filter(Boolean)
+  );
+  const words = phrase
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+  const conflicts = new Set<string>();
+  for (const w of words) {
+    const canonical = normalizeAllergen(w);
+    if (canonical && normalizedUser.has(canonical)) {
+      conflicts.add(canonical);
+    }
+  }
+  return Array.from(conflicts);
 }

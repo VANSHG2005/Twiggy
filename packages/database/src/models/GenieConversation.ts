@@ -41,7 +41,7 @@ const genieConversationSchema = new Schema<IGenieConversation>(
     conversationId: { type: String, required: true, unique: true, index: true },
     userId: { type: String, required: true, index: true },
     title: { type: String, required: true, default: "New Genie Chat", maxlength: 140 },
-    messages: { type: [Schema.Types.Mixed] as unknown as Schema.Types.Mixed[], default: [] },
+    messages: { type: [Schema.Types.Mixed], default: [] } as any,
     state: {
       type: Schema.Types.Mixed,
       default: () => ({ lastListedDishes: [] }),
