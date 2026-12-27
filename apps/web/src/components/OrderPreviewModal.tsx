@@ -31,9 +31,12 @@ export default function OrderPreviewModal({
   const [needsRefresh, setNeedsRefresh] = useState(false);
 
   const closeRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const submitLockRef = useRef(false);
 
   useEffect(() => {
     if (!preview) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
     setError(null);
     setNeedsRefresh(false);
     const t = setTimeout(() => closeRef.current?.focus(), 40);
@@ -44,6 +47,7 @@ export default function OrderPreviewModal({
     return () => {
       clearTimeout(t);
       window.removeEventListener("keydown", onKey);
+      previousFocusRef.current?.focus?.();
     };
   }, [preview, onClose]);
 
@@ -101,7 +105,8 @@ export default function OrderPreviewModal({
   };
 
   const handleConfirmPlace = async () => {
-    if (!preview) return;
+    if (!preview || submitLockRef.current) return;
+    submitLockRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -111,6 +116,21 @@ export default function OrderPreviewModal({
       );
       onOrderPlaced(order);
     } catch (err) {
+      // On ambiguous network errors, check order history before offering retry
+      if (!(err instanceof ApiClientError)) {
+        try {
+          const { orders } = await api.listOrders();
+          const matched = orders.find(
+            (o) => o.confirmationId === preview.confirmationId
+          );
+          if (matched) {
+            onOrderPlaced(matched);
+            return;
+          }
+        } catch {
+          // fall through to user-visible error
+        }
+      }
       if (
         err instanceof ApiClientError &&
         (err.code === "CONFIRMATION_EXPIRED" ||
@@ -122,9 +142,10 @@ export default function OrderPreviewModal({
       setError(
         err instanceof ApiClientError
           ? err.message
-          : "Order confirmation failed."
+          : "Order status could not be confirmed due to a network error. Please check Orders before retrying."
       );
     } finally {
+      submitLockRef.current = false;
       setBusy(false);
     }
   };

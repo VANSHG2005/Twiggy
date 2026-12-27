@@ -1,5 +1,5 @@
 import React from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import { useAppStore } from "./lib/store";
 import AuthPage from "./pages/AuthPage";
@@ -12,7 +12,16 @@ import ProfilePage from "./pages/ProfilePage";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const token = useAppStore((s) => s.token);
-  if (!token) return <Navigate to="/auth" replace />;
+  const location = useLocation();
+  if (!token) {
+    return (
+      <Navigate
+        to="/auth"
+        replace
+        state={{ from: `${location.pathname}${location.search}` }}
+      />
+    );
+  }
   return <AppShell>{children}</AppShell>;
 }
 

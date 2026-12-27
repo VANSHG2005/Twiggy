@@ -35,10 +35,12 @@ export default function CartDrawer() {
   const [error, setError] = useState<string | null>(null);
 
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  // Escape-to-close + focus entry for accessibility
+  // Escape-to-close + focus entry + focus restoration for accessibility
   useEffect(() => {
     if (!cartDrawerOpen) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
     setError(null);
     const t = setTimeout(() => closeBtnRef.current?.focus(), 40);
     const onKeyDown = (e: KeyboardEvent) => {
@@ -48,6 +50,7 @@ export default function CartDrawer() {
     return () => {
       clearTimeout(t);
       window.removeEventListener("keydown", onKeyDown);
+      previousFocusRef.current?.focus?.();
     };
   }, [cartDrawerOpen, setCartDrawerOpen]);
 

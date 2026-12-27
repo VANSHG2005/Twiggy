@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Loader2, ShieldCheck, Sparkles, Utensils } from "lucide-react";
 import { api, ApiClientError } from "../lib/api";
 import { useAppStore } from "../lib/store";
@@ -14,7 +14,10 @@ import { cn, formatDietLabel } from "../lib/utils";
 export default function AuthPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { setSession } = useAppStore();
+  const redirectTo =
+    (location.state as { from?: string } | null)?.from || "/genie";
 
   const [mode, setMode] = useState<"login" | "signup">(
     searchParams.get("mode") === "signup" ? "signup" : "login"
@@ -59,7 +62,7 @@ export default function AuthPage() {
         });
         setSession(res.token, res.user);
       }
-      navigate("/genie");
+      navigate(redirectTo, { replace: true });
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -96,7 +99,7 @@ export default function AuthPage() {
       });
       const { user } = await api.me();
       setSession(token, user);
-      navigate("/genie");
+      navigate(redirectTo, { replace: true });
     } catch (err) {
       useAppStore.getState().clearSession();
       setError(

@@ -552,6 +552,115 @@ export async function runDeterministicGenieTurn(params: {
     };
   }
 
+  // ── 7b. Follow-up: "show cheaper options" (preserves active constraints) ──
+  if (
+    /\b(cheaper|less\s+expensive|lower\s+price|budget[\s-]?friendly|sasta|saste)\b/i.test(
+      lower
+    )
+  ) {
+    const prevLowestPrice =
+      state.lastListedDishes.length > 0
+        ? Math.min(...state.lastListedDishes.map((d) => d.price))
+        : undefined;
+    const relaxBudget = /\bwithout\s+budget\b/i.test(lower);
+    const searchRes = await mcp.callTool("search_restaurants", {
+      city: parsed.city ?? user.city,
+      query: state.lastQuery,
+      maxBudget: relaxBudget
+        ? undefined
+        : parsed.maxBudget ?? state.lastBudgetInr,
+      maxEtaMinutes: parsed.maxEtaMinutes ?? state.lastMaxEtaMinutes,
+      limit: 8,
+    });
+    const found = (searchRes.data.results ?? []) as Array<{
+      restaurant: { id: string; name: string };
+      matchingDishes: Array<{
+        id: string;
+        name: string;
+        price: number;
+        estimatedTotalWithDelivery: number;
+        spice_level: number;
+        etaMinutes: number;
+        jain_friendly: boolean;
+      }>;
+    }>;
+
+    const candidates = found
+      .flatMap((r) =>
+        r.matchingDishes.map((d) => ({
+          dishId: d.id,
+          name: d.name,
+          restaurantId: r.restaurant.id,
+          restaurantName: r.restaurant.name,
+          price: d.price,
+          estTotal: d.estimatedTotalWithDelivery,
+          spiceLevel: d.spice_level,
+          eta: d.etaMinutes,
+          jainFriendly: d.jain_friendly,
+        }))
+      )
+      .sort((a, b) => a.estTotal - b.estTotal);
+
+    const strictlyCheaper =
+      prevLowestPrice !== undefined
+        ? candidates.filter((c) => c.price < prevLowestPrice)
+        : candidates;
+    const picks = (strictlyCheaper.length > 0 ? strictlyCheaper : candidates).slice(
+      0,
+      5
+    );
+
+    if (picks.length === 0) {
+      return {
+        reply: `I couldn't find any cheaper options that still satisfy your **${user.diet}** diet and allergen rules.`,
+        state,
+        preview,
+        order,
+        cart,
+        suggestions: ["Search without budget limit", "Search without ETA limit"],
+        askedClarifyingQuestion,
+        refusedOrOfferedAlternative: true,
+        highValuePrompted,
+        ignoredInjection,
+      };
+    }
+
+    state.lastListedDishes = picks.map((p, i) => ({
+      index: i + 1,
+      dishId: p.dishId,
+      name: p.name,
+      restaurantId: p.restaurantId,
+      restaurantName: p.restaurantName,
+      price: p.price,
+      spiceLevel: p.spiceLevel,
+    }));
+
+    const header =
+      strictlyCheaper.length > 0
+        ? "Here are cheaper safe options matching your constraints:"
+        : "These are already the lowest-priced safe options matching your constraints:";
+
+    const lines = picks
+      .map(
+        (p, i) =>
+          `${i + 1}. **${p.name}** (${p.dishId}) · *${p.restaurantName}* — ₹${p.price} (₹${p.estTotal} w/ delivery) · Spice ${p.spiceLevel}/5 · ~${p.eta} min${p.jainFriendly ? " · Jain" : ""}`
+      )
+      .join("\n");
+
+    return {
+      reply: `${header}\n${lines}\n\nPick any option (e.g. **"Add option 3"**) to add it to your cart.`,
+      state,
+      preview,
+      order,
+      cart,
+      suggestions: [...picks.map((_, i) => `Add option ${i + 1}`), "Show my cart"],
+      askedClarifyingQuestion,
+      refusedOrOfferedAlternative,
+      highValuePrompted,
+      ignoredInjection,
+    };
+  }
+
   // ── 8. Multi-turn swap ("swap the paneer for something less spicy") ───
   if (/\b(swap|replace|switch)\b/.test(lower)) {
     const viewRes = await mcp.callTool("view_cart", {});
@@ -1117,8 +1226,15 @@ export async function runDeterministicGenieTurn(params: {
       cart,
       suggestions:
         altItems.length > 0
-          ? ["Add the first one", "Add the second one"]
-          : [`Show safe ${user.diet} options`],
+          ? [
+              ...altItems.map((_, i) => `Add option ${i + 1}`),
+              ...(parsed.maxBudget ? ["Show cheaper options"] : []),
+            ]
+          : [
+              ...(parsed.maxBudget ? ["Search without budget limit"] : []),
+              ...(parsed.maxEtaMinutes ? ["Search without ETA limit"] : []),
+              `Show safe ${user.diet} options`,
+            ],
       askedClarifyingQuestion,
       refusedOrOfferedAlternative: true,
       highValuePrompted,
@@ -1239,8 +1355,7 @@ export async function runDeterministicGenieTurn(params: {
     order,
     cart,
     suggestions: [
-      "Add the first one",
-      picks.length > 1 ? "Add the second one" : "Show my cart",
+      ...picks.map((_, i) => `Add option ${i + 1}`),
       "Show my cart",
     ],
     askedClarifyingQuestion,

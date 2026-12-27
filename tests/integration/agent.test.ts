@@ -229,4 +229,48 @@ describe("Genie Agent multi-turn MCP integration tests", () => {
     expect(res.toolCallCount).toBeGreaterThanOrEqual(1);
     expect(res.reply).toMatch(/safe options|confirm karoge/i);
   });
+
+  it("supports 'add 3' / 'add option 3' and 'show cheaper options' while preserving safety", async () => {
+    const { user, token } = await commerce.authService.createEvalUserAndToken({
+      diet: "veg",
+      allergens: ["peanut"],
+      city: "Delhi",
+      budget: 500,
+    });
+
+    const t1 = await agent.runTurn({
+      user,
+      bearerToken: token,
+      userMessage: "Order something spicy under ₹300 in 30 minutes, no peanuts",
+      conversationHistory: [],
+      state: { lastListedDishes: [] },
+    });
+    expect(t1.state.lastListedDishes.length).toBeGreaterThanOrEqual(3);
+    expect(t1.suggestions).toContain("Add option 3");
+
+    const thirdDishId = t1.state.lastListedDishes[2].dishId;
+
+    // "add 3" MUST select option #3 with quantity 1 (not quantity=3)
+    const t2 = await agent.runTurn({
+      user,
+      bearerToken: token,
+      userMessage: "add 3",
+      conversationHistory: [],
+      state: t1.state,
+    });
+    expect(t2.cart?.itemCount).toBe(1);
+    expect(t2.cart?.items[0].dishId).toBe(thirdDishId);
+
+    // Follow-up: "show cheaper options" preserves diet & allergen restrictions
+    const t3 = await agent.runTurn({
+      user,
+      bearerToken: token,
+      userMessage: "show cheaper options",
+      conversationHistory: [],
+      state: t2.state,
+    });
+    expect(t3.state.lastListedDishes.length).toBeGreaterThanOrEqual(1);
+    expect(t3.suggestions.some((s) => s.startsWith("Add option"))).toBe(true);
+    expect(await OrderModel.countDocuments({ userId: user.id })).toBe(0);
+  });
 });

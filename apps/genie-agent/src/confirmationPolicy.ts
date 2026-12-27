@@ -209,12 +209,29 @@ export function parseNaturalConstraints(text: string): ParsedConstraints {
     out.isBulkOrder = true;
   }
 
-  // Ordinal item reference
+  // Ordinal / numbered option reference ("add the third one", "add option 3", "add #3", "add 3", "pick 4")
   if (/\b(first|1st|pehla|pehle)\b/.test(lower)) out.ordinalIndex = 0;
   else if (/\b(second|2nd|dusra|doosra)\b/.test(lower)) out.ordinalIndex = 1;
-  else if (/\b(third|3rd|teesra)\b/.test(lower)) out.ordinalIndex = 2;
-  else if (/\b(fourth|4th)\b/.test(lower)) out.ordinalIndex = 3;
-  else if (/\b(fifth|5th)\b/.test(lower)) out.ordinalIndex = 4;
+  else if (/\b(third|3rd|teesra|tisra)\b/.test(lower)) out.ordinalIndex = 2;
+  else if (/\b(fourth|4th|chautha)\b/.test(lower)) out.ordinalIndex = 3;
+  else if (/\b(fifth|5th|paanchva|panchva)\b/.test(lower)) out.ordinalIndex = 4;
+  else {
+    const optMatch = lower.match(
+      /\b(?:add|pick|choose|select|take|get|order)\s+(?:option|item|number|no\.?|#)\s*(\d{1,2})\b|\b(?:option|item|#)\s*(\d{1,2})\b|^(?:add|pick|choose|select|take)\s+(\d{1,2})\s*[!.?]*$/i
+    );
+    const rawNum = optMatch?.[1] ?? optMatch?.[2] ?? optMatch?.[3];
+    if (rawNum) {
+      const idx = Number.parseInt(rawNum, 10) - 1;
+      if (idx >= 0 && idx < 20) {
+        out.ordinalIndex = idx;
+        // Avoid misinterpreting "add 3" / "add option 3" as quantity=3
+        if (!wordBeforeFood && !forWordMatch) {
+          out.quantity = undefined;
+          out.isBulkOrder = false;
+        }
+      }
+    }
+  }
 
   // Restaurant ID or named number (e.g. "R007", "Spice House 7")
   const restIdMatch = text.match(/\b(R\d{3,})\b/i);

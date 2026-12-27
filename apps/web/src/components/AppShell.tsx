@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -12,6 +12,7 @@ import {
   User,
   Users,
   Utensils,
+  WifiOff,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useAppStore } from "../lib/store";
@@ -51,6 +52,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     announce,
   } = useAppStore();
 
+  const [isOffline, setIsOffline] = useState(
+    typeof navigator !== "undefined" ? !navigator.onLine : false
+  );
+
+  useEffect(() => {
+    const onOffline = () => setIsOffline(true);
+    const onOnline = () => setIsOffline(false);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
+  }, []);
+
   useQuery({
     queryKey: ["cart"],
     queryFn: async () => {
@@ -85,6 +101,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {liveAnnouncement}
       </div>
+
+      {isOffline && (
+        <div
+          role="status"
+          className="flex items-center justify-center gap-2 bg-ink px-4 py-2 text-xs font-medium text-canvas"
+        >
+          <WifiOff className="h-3.5 w-3.5" />
+          You appear to be offline. Live updates and ordering require an internet connection.
+        </div>
+      )}
 
       {/* Compact single-row header */}
       <header className="sticky top-0 z-40 border-b border-border bg-surface/95 backdrop-blur-md">
