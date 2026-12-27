@@ -325,7 +325,7 @@ export default function GeniePage() {
   };
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden bg-canvas">
+    <div className="flex h-[calc(100dvh-3.5rem-4.25rem)] overflow-hidden bg-canvas lg:h-[calc(100dvh-3.5rem)]">
       {/* Left sidebar: conversation history */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-surface lg:flex">
         <div className="p-4">
@@ -398,22 +398,63 @@ export default function GeniePage() {
 
       {/* Center: Genie Conversational Chat */}
       <section className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile cart toggle strip */}
-        <div className="flex items-center justify-between border-b border-border bg-surface px-4 py-2 xl:hidden">
+        {/* Mobile compact conversation selector & cart trigger */}
+        <div className="flex items-center justify-between gap-2 border-b border-border bg-surface px-3 py-2 xl:hidden">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleNewChat}
+              className="shrink-0 rounded-lg bg-brand-soft px-2.5 py-1 text-xs font-semibold text-brand-ink"
+            >
+              + New
+            </button>
+            {(convsQuery.data?.conversations?.length ?? 0) > 0 && (
+              <select
+                aria-label="Switch conversation"
+                value={activeConversationId ?? ""}
+                onChange={(e) => {
+                  if (e.target.value) void handleLoadConversation(e.target.value);
+                  else handleNewChat();
+                }}
+                className="max-w-[140px] truncate rounded-lg border border-border bg-canvas px-2 py-1 text-xs text-ink lg:hidden"
+              >
+                <option value="">Chats…</option>
+                {convsQuery.data!.conversations.map((c) => (
+                  <option key={c.conversationId} value={c.conversationId}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
           <button
             type="button"
-            onClick={handleNewChat}
-            className="text-xs font-semibold text-brand"
-          >
-            + New chat
-          </button>
-          <button
-            type="button"
-            onClick={() => setCartOpenMobile((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand-ink"
+            onClick={() => useAppStore.getState().setCartDrawerOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand-ink"
           >
             <ShoppingBag className="h-3.5 w-3.5" />
-            Cart ({cart?.itemCount ?? 0}) · {formatINR(cart?.total ?? 0)}
+            <span className="font-mono tabular-nums">
+              {cart?.itemCount ?? 0} · {formatINR(cart?.total ?? 0)}
+            </span>
+          </button>
+        </div>
+
+        {/* Active diet & budget bar (easy link to edit profile) */}
+        <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-canvas px-4 py-1.5 text-[11px] text-ink-muted sm:px-8">
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-brand" />
+            <span className="truncate">
+              {formatDietLabel(user?.diet ?? "veg")}
+              {user?.allergens?.length ? ` · no ${user.allergens.join(", ")}` : ""}
+              {user?.defaultBudget ? ` · ₹${user.defaultBudget} budget` : ""}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => navigate("/profile")}
+            className="shrink-0 font-semibold text-brand hover:underline"
+          >
+            Edit profile
           </button>
         </div>
 
@@ -558,19 +599,30 @@ export default function GeniePage() {
             }}
             className="mx-auto flex max-w-2xl items-center gap-2 rounded-2xl border border-border bg-canvas p-1.5 focus-within:border-brand"
           >
-            <button
-              type="button"
-              onClick={handleToggleVoiceInput}
-              className={cn(
-                "rounded-xl p-2.5 transition-colors",
-                listening
-                  ? "bg-danger-soft text-danger"
-                  : "text-ink-muted hover:bg-surface-soft hover:text-ink"
+            {typeof window !== "undefined" &&
+              Boolean(
+                (window as any).SpeechRecognition ||
+                  (window as any).webkitSpeechRecognition
+              ) && (
+                <button
+                  type="button"
+                  onClick={handleToggleVoiceInput}
+                  className={cn(
+                    "rounded-xl p-2.5 transition-colors",
+                    listening
+                      ? "bg-danger-soft text-danger"
+                      : "text-ink-muted hover:bg-surface-soft hover:text-ink"
+                  )}
+                  aria-label={listening ? "Stop voice input" : "Start voice input"}
+                  title={listening ? "Stop listening" : "Voice input"}
+                >
+                  {listening ? (
+                    <MicOff className="h-4 w-4" />
+                  ) : (
+                    <Mic className="h-4 w-4" />
+                  )}
+                </button>
               )}
-              title={listening ? "Stop listening" : "Voice input"}
-            >
-              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            </button>
 
             <input
               value={input}
@@ -580,23 +632,26 @@ export default function GeniePage() {
               className="flex-1 bg-transparent px-2 py-2 text-sm text-ink placeholder:text-ink-subtle focus:outline-none"
             />
 
-            <button
-              type="button"
-              onClick={() => setVoiceOutput((v) => !v)}
-              className={cn(
-                "rounded-xl p-2.5 transition-colors",
-                voiceOutput
-                  ? "bg-brand-soft text-brand-ink"
-                  : "text-ink-muted hover:bg-surface-soft hover:text-ink"
-              )}
-              title={voiceOutput ? "Voice replies on" : "Voice replies off"}
-            >
-              {voiceOutput ? (
-                <Volume2 className="h-4 w-4" />
-              ) : (
-                <VolumeX className="h-4 w-4" />
-              )}
-            </button>
+            {typeof window !== "undefined" && "speechSynthesis" in window && (
+              <button
+                type="button"
+                onClick={() => setVoiceOutput((v) => !v)}
+                className={cn(
+                  "rounded-xl p-2.5 transition-colors",
+                  voiceOutput
+                    ? "bg-brand-soft text-brand-ink"
+                    : "text-ink-muted hover:bg-surface-soft hover:text-ink"
+                )}
+                aria-label={voiceOutput ? "Disable voice replies" : "Enable voice replies"}
+                title={voiceOutput ? "Voice replies on" : "Voice replies off"}
+              >
+                {voiceOutput ? (
+                  <Volume2 className="h-4 w-4" />
+                ) : (
+                  <VolumeX className="h-4 w-4" />
+                )}
+              </button>
+            )}
 
             <button
               type="submit"
@@ -751,13 +806,6 @@ export default function GeniePage() {
           </div>
         )}
       </aside>
-
-      <OrderPreviewModal
-        preview={activePreview}
-        onClose={() => setActivePreview(null)}
-        onUpdatedPreview={(next) => setActivePreview(next)}
-        onOrderPlaced={handleOrderPlacedFromModal}
-      />
     </div>
   );
 }

@@ -1,95 +1,166 @@
 import React, { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
   ArrowRight,
   Clock,
   MapPin,
-  ShieldCheck,
+  Search,
+  ShoppingBag,
   Sparkles,
   Star,
-  Terminal,
+  User,
   Utensils,
 } from "lucide-react";
+import CartDrawer from "../components/CartDrawer";
+import OrderPreviewModal from "../components/OrderPreviewModal";
 import { api } from "../lib/api";
+import { getCuisineImage, HERO_IMAGE } from "../lib/images";
 import { useAppStore } from "../lib/store";
 import { CITIES, CUISINES, type City } from "../lib/types";
 import { cn } from "../lib/utils";
 
-const STARTER_PROMPTS = [
-  "Order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I am vegetarian",
-  "Get me a light Jain lunch",
-  "Mujhe ₹300 ke andar kuch spicy veg khana hai, peanuts nahi hone chahiye",
-  "Chinese food, I am allergic to soy",
+const EXAMPLE_REQUESTS = [
+  "Spicy veg under ₹300 in 30 min, no peanuts",
+  "Light Jain lunch",
+  "High-rated biryani",
 ];
 
 export default function LandingPage() {
   const navigate = useNavigate();
-  const { user, setPendingPrompt } = useAppStore();
-  const [heroPrompt, setHeroPrompt] = useState("");
-  const [selectedCity, setSelectedCity] = useState<City | undefined>(undefined);
+  const {
+    user,
+    selectedCity,
+    setSelectedCity,
+    cart,
+    setCart,
+    setCartDrawerOpen,
+    activePreview,
+    setActivePreview,
+    setPendingPrompt,
+    announce,
+  } = useAppStore();
 
-  const { data } = useQuery({
+  const [heroInput, setHeroInput] = useState("");
+
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["featured-restaurants", selectedCity],
     queryFn: () => api.featuredRestaurants(selectedCity, 6),
   });
 
-  const handleLaunchPrompt = (promptText: string) => {
-    const trimmed = promptText.trim();
+  const handleSearchOrGenie = (text: string, mode: "explore" | "genie") => {
+    const trimmed = text.trim();
+    if (mode === "explore") {
+      const qs = new URLSearchParams({ city: selectedCity });
+      if (trimmed) qs.set("q", trimmed);
+      navigate(user ? `/explore?${qs.toString()}` : `/auth`);
+      return;
+    }
     if (trimmed) setPendingPrompt(trimmed);
     navigate(user ? "/genie" : "/auth");
   };
 
   return (
-    <div className="min-h-screen bg-canvas text-ink">
-      {/* Top navigation */}
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-canvas/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
-          <Link to="/" className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-brand text-white">
-              <Utensils className="h-4 w-4" />
-            </span>
-            <span className="text-[17px] font-bold tracking-tight text-ink">
-              Twiggy <span className="text-brand">Genie</span>
-            </span>
-          </Link>
+    <div className="min-h-dvh bg-canvas text-ink">
+      <a href="#main-content" className="skip-link">
+        Skip to content
+      </a>
 
-          <nav className="hidden items-center gap-7 text-sm font-medium text-ink-muted md:flex">
-            <a href="#featured" className="hover:text-ink transition-colors">
-              Restaurants
-            </a>
-            <a href="#safety" className="hover:text-ink transition-colors">
-              Safety
-            </a>
-            <a href="#mcp" className="hover:text-ink transition-colors">
-              MCP
-            </a>
+      {/* Compact auth-aware header */}
+      <header className="sticky top-0 z-40 border-b border-border/80 bg-canvas/95 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 sm:h-16 sm:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link to="/" className="flex shrink-0 items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-brand text-white">
+                <Utensils className="h-4 w-4" />
+              </span>
+              <span className="text-[16px] font-bold tracking-tight text-ink">
+                Twiggy <span className="text-brand">Genie</span>
+              </span>
+            </Link>
+
+            <label className="relative hidden items-center sm:inline-flex">
+              <MapPin className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-brand" />
+              <span className="sr-only">Choose city</span>
+              <select
+                value={selectedCity}
+                onChange={(e) => setSelectedCity(e.target.value as City)}
+                className="cursor-pointer rounded-full border border-border bg-surface py-1.5 pl-8 pr-3 text-xs font-semibold text-ink hover:border-brand-border"
+              >
+                {CITIES.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <nav
+            aria-label="Primary"
+            className="hidden items-center gap-6 text-sm font-medium text-ink-muted md:flex"
+          >
+            <Link
+              to={user ? `/explore?city=${selectedCity}` : "/auth"}
+              className="hover:text-ink transition-colors"
+            >
+              Explore
+            </Link>
+            <Link
+              to={user ? "/genie" : "/auth"}
+              className="hover:text-ink transition-colors"
+            >
+              Genie
+            </Link>
+            {user && (
+              <Link to="/orders" className="hover:text-ink transition-colors">
+                Orders
+              </Link>
+            )}
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2">
             {user ? (
-              <Link
-                to="/genie"
-                className="inline-flex items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover"
-              >
-                Open Genie
-                <ArrowRight className="h-4 w-4" />
-              </Link>
+              <>
+                <Link
+                  to="/profile"
+                  aria-label="Account"
+                  className="hidden rounded-full p-2 text-ink-muted hover:bg-surface-soft hover:text-ink sm:inline-flex"
+                >
+                  <User className="h-4 w-4" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setCartDrawerOpen(true)}
+                  aria-label={`Open cart, ${cart?.itemCount ?? 0} items`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-brand-border hover:bg-brand-soft"
+                >
+                  <ShoppingBag className="h-3.5 w-3.5 text-brand" />
+                  <span className="font-mono tabular-nums">
+                    {cart?.itemCount ?? 0}
+                  </span>
+                </button>
+                <Link
+                  to="/explore"
+                  className="hidden rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-hover sm:inline-flex"
+                >
+                  Order now
+                </Link>
+              </>
             ) : (
               <>
                 <Link
                   to="/auth"
-                  className="text-sm font-medium text-ink-muted hover:text-ink transition-colors"
+                  className="rounded-full px-3 py-1.5 text-sm font-medium text-ink-muted hover:text-ink transition-colors"
                 >
                   Log in
                 </Link>
                 <Link
                   to="/auth?mode=signup"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-hover"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-hover sm:text-sm"
                 >
                   Start ordering
-                  <ArrowRight className="h-4 w-4" />
                 </Link>
               </>
             )}
@@ -97,108 +168,179 @@ export default function LandingPage() {
         </div>
       </header>
 
-      {/* Hero */}
-      <section className="mx-auto max-w-6xl px-5 pb-16 pt-16 sm:px-8 sm:pt-24">
-        <motion.div
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-          className="max-w-3xl"
-        >
-          <h1 className="text-balance text-4xl font-extrabold leading-[1.06] tracking-[-0.035em] text-ink sm:text-6xl">
-            Tell Genie what you crave. Every allergen, budget, and confirmation checked in code.
-          </h1>
-          <p className="mt-5 max-w-2xl text-lg leading-relaxed text-ink-muted">
-            Order in natural English or Hinglish across Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, and Pune—powered by the exact same authenticated MCP server open to Claude Desktop, Cursor, and MCP Inspector.
-          </p>
-
-          {/* Interactive prompt box */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleLaunchPrompt(heroPrompt);
-            }}
-            className="mt-9 flex flex-col gap-3 rounded-2xl border border-border bg-surface p-2.5 shadow-soft sm:flex-row sm:items-center"
-          >
-            <div className="flex flex-1 items-center gap-3 px-3">
-              <Sparkles className="h-5 w-5 shrink-0 text-brand" />
-              <input
-                type="text"
-                value={heroPrompt}
-                onChange={(e) => setHeroPrompt(e.target.value)}
-                placeholder="Order something spicy under ₹300 in 30 min, no peanuts..."
-                className="w-full bg-transparent py-2.5 text-[15px] text-ink placeholder:text-ink-subtle focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-hover"
+      <main id="main-content">
+        {/* Food-led first viewport */}
+        <section className="mx-auto max-w-6xl px-4 pb-12 pt-8 sm:px-8 sm:pb-16 sm:pt-14">
+          <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+              className="lg:col-span-6"
             >
-              Ask Genie
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          </form>
+              <h1 className="text-balance text-4xl font-extrabold leading-[1.06] tracking-[-0.035em] text-ink sm:text-5xl">
+                Great meals in {selectedCity}, checked for every diet and allergy.
+              </h1>
+              <p className="mt-4 max-w-xl text-base leading-relaxed text-ink-muted sm:text-lg">
+                Browse local kitchens across six Indian cities or describe what you want to Genie—prices, ETAs, allergens, and final confirmation are always verified before placing an order.
+              </p>
 
-          {/* Starter prompt chips */}
-          <div className="mt-4 flex flex-wrap gap-2">
-            {STARTER_PROMPTS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => handleLaunchPrompt(p)}
-                className="rounded-full border border-border bg-surface px-3.5 py-1.5 text-left text-xs font-medium text-ink-muted transition-colors hover:border-brand-border hover:bg-brand-soft hover:text-brand-ink"
+              {/* Prominent search / Genie bar */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSearchOrGenie(heroInput, "explore");
+                }}
+                className="mt-6 flex items-center gap-2 rounded-2xl border border-border bg-surface p-2 shadow-soft focus-within:border-brand"
               >
-                {p}
-              </button>
-            ))}
-          </div>
-        </motion.div>
+                <Search className="ml-2 h-4 w-4 shrink-0 text-ink-subtle" />
+                <label htmlFor="hero-search" className="sr-only">
+                  Search dishes or ask Genie
+                </label>
+                <input
+                  id="hero-search"
+                  type="text"
+                  value={heroInput}
+                  onChange={(e) => setHeroInput(e.target.value)}
+                  placeholder="Search dishes or ask Genie..."
+                  className="min-w-0 flex-1 bg-transparent py-2 text-sm text-ink placeholder:text-ink-subtle focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="shrink-0 rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover"
+                >
+                  Search
+                </button>
+              </form>
 
-        {/* Cuisine category ribbon */}
-        <div className="mt-14 border-t border-border pt-8">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-ink-subtle">
-              Cuisines
-            </span>
-            {CUISINES.map((cuisine) => (
-              <button
-                key={cuisine}
-                type="button"
-                onClick={() => handleLaunchPrompt(`Find ${cuisine} food`)}
-                className="rounded-full bg-surface-soft px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-brand-soft hover:text-brand-ink"
+              {/* Clear primary + secondary CTAs visible on small screens */}
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => handleSearchOrGenie(heroInput, "explore")}
+                  className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-ink/90"
+                >
+                  Explore restaurants
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSearchOrGenie(heroInput, "genie")}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-brand-border bg-brand-soft px-4 py-2.5 text-sm font-semibold text-brand-ink transition-colors hover:bg-brand hover:text-white"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  Ask Genie
+                </button>
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                {EXAMPLE_REQUESTS.map((req) => (
+                  <button
+                    key={req}
+                    type="button"
+                    onClick={() => handleSearchOrGenie(req, "genie")}
+                    className="rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-ink-muted transition-colors hover:border-brand-border hover:text-brand-ink"
+                  >
+                    {req}
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+
+            {/* Composed hero food image */}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+              className="lg:col-span-6"
+            >
+              <div className="overflow-hidden rounded-3xl border border-border bg-surface-soft shadow-lift aspect-[16/10]">
+                <img
+                  src={HERO_IMAGE}
+                  alt="Indian feast with masala dosa, paneer curry, naan, and fresh chutneys"
+                  className="h-full w-full object-cover"
+                  loading="eager"
+                  decoding="async"
+                />
+              </div>
+            </motion.div>
+          </div>
+        </section>
+
+        {/* Cuisine browsing with image-led cards */}
+        <section
+          aria-labelledby="cuisines-heading"
+          className="border-t border-border bg-surface py-12 sm:py-16"
+        >
+          <div className="mx-auto max-w-6xl px-4 sm:px-8">
+            <div className="flex items-end justify-between gap-4">
+              <h2
+                id="cuisines-heading"
+                className="text-2xl font-bold tracking-tight text-ink sm:text-3xl"
               >
-                {cuisine}
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
+                Browse by cuisine
+              </h2>
+              <Link
+                to={user ? `/explore?city=${selectedCity}` : "/auth"}
+                className="text-sm font-semibold text-brand hover:underline"
+              >
+                See all
+              </Link>
+            </div>
 
-      {/* Featured Restaurants */}
-      <section id="featured" className="border-t border-border bg-surface py-16 sm:py-20">
-        <div className="mx-auto max-w-6xl px-5 sm:px-8">
+            <div className="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-4 lg:gap-4">
+              {CUISINES.map((cuisine) => (
+                <button
+                  key={cuisine}
+                  type="button"
+                  onClick={() => {
+                    const qs = new URLSearchParams({
+                      city: selectedCity,
+                      cuisine,
+                    });
+                    navigate(user ? `/explore?${qs.toString()}` : "/auth");
+                  }}
+                  className="group overflow-hidden rounded-2xl border border-border bg-canvas text-left transition-all hover:border-brand-border hover:shadow-soft"
+                >
+                  <div className="aspect-[4/3] w-full overflow-hidden bg-surface-soft">
+                    <img
+                      src={getCuisineImage(cuisine)}
+                      alt={cuisine}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                  </div>
+                  <div className="px-3.5 py-2.5">
+                    <span className="text-sm font-semibold text-ink group-hover:text-brand transition-colors">
+                      {cuisine}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Featured real restaurants */}
+        <section
+          id="featured"
+          aria-labelledby="featured-heading"
+          className="mx-auto max-w-6xl px-4 py-12 sm:px-8 sm:py-16"
+        >
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
-              <h2 className="text-3xl font-bold tracking-[-0.025em] text-ink">
-                Top-rated kitchens across 6 cities
+              <h2
+                id="featured-heading"
+                className="text-2xl font-bold tracking-tight text-ink sm:text-3xl"
+              >
+                Popular kitchens in {selectedCity}
               </h2>
-              <p className="mt-2 text-sm text-ink-muted">
-                120 live restaurants and 3,000 dishes with preserved dataset IDs (R001–R120, D0001–D3000).
+              <p className="mt-1 text-sm text-ink-muted">
+                Open right now and ready to prepare your order.
               </p>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSelectedCity(undefined)}
-                className={cn(
-                  "rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
-                  !selectedCity
-                    ? "bg-ink text-white"
-                    : "bg-surface-soft text-ink-muted hover:text-ink"
-                )}
-              >
-                All cities
-              </button>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter featured restaurants by city">
               {CITIES.map((city) => (
                 <button
                   key={city}
@@ -217,98 +359,134 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {(data?.restaurants ?? []).map((rest) => (
-              <Link
-                key={rest.id}
-                to={user ? `/explore?restaurant=${rest.id}` : "/auth"}
-                className="group flex flex-col justify-between rounded-2xl border border-border bg-canvas p-5 transition-all hover:border-brand-border hover:bg-surface hover:shadow-soft"
+          {isLoading ? (
+            <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="overflow-hidden rounded-2xl border border-border bg-surface"
+                >
+                  <div className="aspect-[4/3] animate-pulse bg-surface-soft" />
+                  <div className="space-y-2 p-4">
+                    <div className="h-4 w-2/3 animate-pulse rounded bg-surface-soft" />
+                    <div className="h-3 w-1/2 animate-pulse rounded bg-surface-soft" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : isError ? (
+            <div className="mt-8 rounded-2xl border border-danger-border bg-danger-soft p-6 text-sm text-danger">
+              <p className="font-semibold">
+                Could not load featured restaurants right now.
+              </p>
+              <button
+                type="button"
+                onClick={() => refetch()}
+                className="mt-3 rounded-lg bg-danger px-3.5 py-1.5 text-xs font-semibold text-white"
               >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-base font-bold text-ink group-hover:text-brand transition-colors">
-                        {rest.name}
-                      </h3>
-                      <p className="mt-0.5 text-sm text-ink-muted">
-                        {rest.cuisine}
-                      </p>
-                    </div>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-1 text-xs font-semibold text-brand-ink tabular-nums">
-                      <Star className="h-3 w-3 fill-current" />
-                      {rest.rating.toFixed(1)}
+                Retry
+              </button>
+            </div>
+          ) : (
+            <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {(data?.restaurants ?? []).map((rest) => (
+                <Link
+                  key={rest.id}
+                  to={
+                    user
+                      ? `/explore?city=${rest.city}&restaurant=${rest.id}`
+                      : "/auth"
+                  }
+                  className="group overflow-hidden rounded-2xl border border-border bg-surface transition-all hover:border-brand-border hover:shadow-soft"
+                >
+                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-soft">
+                    <img
+                      src={getCuisineImage(rest.cuisine)}
+                      alt={`${rest.name} — ${rest.cuisine}`}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                    <span
+                      className={cn(
+                        "absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-sm",
+                        rest.is_open
+                          ? "bg-surface/95 text-brand-ink"
+                          : "bg-ink/85 text-white"
+                      )}
+                    >
+                      {rest.is_open ? "Open" : "Closed"}
                     </span>
                   </div>
-                  <p className="mt-3 line-clamp-2 text-sm text-ink-muted">
-                    {rest.descriptionSanitized}
-                  </p>
-                </div>
-                <div className="mt-5 flex items-center justify-between border-t border-border pt-3 text-xs text-ink-subtle">
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin className="h-3.5 w-3.5" />
-                    {rest.city}
-                  </span>
-                  <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                    <Clock className="h-3.5 w-3.5" />
-                    {rest.open_hours}
-                  </span>
-                  <span className="font-mono font-medium text-ink-muted">
-                    {rest.id}
-                  </span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </div>
-      </section>
+                  <div className="p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="truncate text-base font-bold text-ink group-hover:text-brand transition-colors">
+                          {rest.name}
+                        </h3>
+                        <p className="mt-0.5 text-xs text-ink-muted">
+                          {rest.cuisine}
+                        </p>
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-semibold text-brand-ink tabular-nums">
+                        <Star className="h-3 w-3 fill-current" />
+                        {rest.rating.toFixed(1)}
+                      </span>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5 text-xs text-ink-subtle tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5" />
+                        {rest.city}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5" />
+                        {rest.open_hours}
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
 
-      {/* Safety & Architecture highlights */}
-      <section id="safety" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
-        <h2 className="max-w-xl text-3xl font-bold tracking-[-0.025em] text-ink">
-          Safety enforced by the backend, never left to prompt wishful thinking
-        </h2>
-        <div className="mt-10 grid gap-8 md:grid-cols-3">
-          <div>
-            <ShieldCheck className="h-6 w-6 text-brand" />
-            <h3 className="mt-4 text-lg font-bold text-ink">
-              Diet & allergen guardrails
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-              Centralized validation enforces vegetarian, Jain (strict flag), eggetarian, and non-veg rules with alias normalization (peanuts/groundnut, dairy/milk, soy/tofu, shellfish/prawns) and fail-closed missing data checks.
-            </p>
-          </div>
-          <div>
-            <Clock className="h-6 w-6 text-brand" />
-            <h3 className="mt-4 text-lg font-bold text-ink">
-              Single-use confirmation IDs
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-              Orders require an expiring, user-bound confirmation artifact atomically consumed in MongoDB. Cart edits invalidate previews, replays fail cleanly, and totals above ₹2,000 require a second explicit approval.
-            </p>
-          </div>
-          <div id="mcp">
-            <Terminal className="h-6 w-6 text-brand" />
-            <h3 className="mt-4 text-lg font-bold text-ink">
-              Remote Streamable HTTP MCP
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-              Both Genie and external clients connect to <code className="rounded bg-surface-soft px-1.5 py-0.5 font-mono text-xs text-ink">/mcp</code> using Bearer JWT auth and 8 typed tools—with untrusted restaurant descriptions quarantined against prompt injection.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <footer className="border-t border-border bg-surface py-10">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-5 text-sm text-ink-subtle sm:flex-row sm:items-center sm:px-8">
+      <footer className="border-t border-border bg-surface py-10 pb-safe">
+        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-4 text-sm text-ink-subtle sm:flex-row sm:items-center sm:px-8">
           <div className="flex items-center gap-2 font-semibold text-ink">
             <Utensils className="h-4 w-4 text-brand" />
             Twiggy Genie
           </div>
-          <p>
-            India AI Open Round 2 · Streamable HTTP MCP · Real MongoDB Commerce Engine
-          </p>
+          <div className="flex flex-wrap items-center gap-5 text-xs font-medium text-ink-muted">
+            <Link to={user ? "/explore" : "/auth"} className="hover:text-ink">
+              Explore
+            </Link>
+            <Link to={user ? "/genie" : "/auth"} className="hover:text-ink">
+              Genie AI
+            </Link>
+            <Link to={user ? "/profile" : "/auth"} className="hover:text-ink">
+              Developers (MCP)
+            </Link>
+          </div>
         </div>
       </footer>
+
+      {user && (
+        <>
+          <CartDrawer />
+          <OrderPreviewModal
+            preview={activePreview}
+            onClose={() => setActivePreview(null)}
+            onUpdatedPreview={(next) => setActivePreview(next)}
+            onOrderPlaced={(order) => {
+              setActivePreview(null);
+              setCart(null);
+              announce(`Order ${order.orderId} placed.`);
+              navigate(`/orders?order=${order.orderId}`);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 }

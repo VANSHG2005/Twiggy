@@ -8,6 +8,8 @@ import {
   MapPin,
   Package,
   Radio,
+  RefreshCw,
+  WifiOff,
   XCircle,
 } from "lucide-react";
 import { api, ApiClientError, subscribeOrderEvents } from "../lib/api";
@@ -23,6 +25,7 @@ const STEPS: Array<{ status: OrderStatus; label: string }> = [
 ];
 
 const CANCELLABLE = new Set<OrderStatus>(["PLACED", "ACCEPTED", "PREPARING"]);
+const TERMINAL = new Set<OrderStatus>(["DELIVERED", "CANCELLED"]);
 
 export default function OrdersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -31,13 +34,17 @@ export default function OrdersPage() {
     searchParams.get("order")
   );
   const [liveOrder, setLiveOrder] = useState<OrderDTO | null>(null);
+  const [sseState, setSseState] = useState<
+    "idle" | "connected" | "disconnected"
+  >("idle");
+  const [sseRetryTick, setSseRetryTick] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const ordersQuery = useQuery({
     queryKey: ["orders"],
     queryFn: api.listOrders,
-    refetchInterval: 10_000,
+    refetchInterval: 15_000,
   });
 
   useEffect(() => {
@@ -48,27 +55,37 @@ export default function OrdersPage() {
     }
   }, [searchParams, ordersQuery.data, selectedOrderId]);
 
-  // Bonus G3: Real SSE live tracking subscription
   useEffect(() => {
     if (!selectedOrderId) return;
     const ac = new AbortController();
     setLiveOrder(null);
+    setSseState("connected");
     subscribeOrderEvents(
       selectedOrderId,
       (updated) => {
+        setSseState("connected");
         setLiveOrder(updated);
         queryClient.invalidateQueries({ queryKey: ["orders"] });
       },
       ac.signal
-    ).catch(() => {});
+    )
+      .then(() => {
+        if (!ac.signal.aborted) setSseState("idle");
+      })
+      .catch(() => {
+        if (!ac.signal.aborted) setSseState("disconnected");
+      });
     return () => ac.abort();
-  }, [selectedOrderId, queryClient]);
+  }, [selectedOrderId, sseRetryTick, queryClient]);
+
+  const orders = ordersQuery.data?.orders ?? [];
+  const activeOrders = orders.filter((o) => !TERMINAL.has(o.status));
+  const pastOrders = orders.filter((o) => TERMINAL.has(o.status));
 
   const activeOrder =
     liveOrder && liveOrder.orderId === selectedOrderId
       ? liveOrder
-      : ordersQuery.data?.orders.find((o) => o.orderId === selectedOrderId) ??
-        null;
+      : orders.find((o) => o.orderId === selectedOrderId) ?? null;
 
   const currentStepIdx = activeOrder
     ? STEPS.findIndex((s) => s.status === activeOrder.status)
@@ -88,23 +105,75 @@ export default function OrdersPage() {
       setLiveOrder(updated);
       queryClient.invalidateQueries({ queryKey: ["orders"] });
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Cancel failed");
+      setError(err instanceof ApiClientError ? err.message : "Cancel failed.");
     } finally {
       setCancelling(false);
     }
   };
 
-  return (
-    <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-ink">
-            Orders & live tracking
-          </h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            Updates stream in real time via SSE from the order lifecycle simulator.
+  const renderOrderCard = (order: OrderDTO) => (
+    <button
+      key={order.orderId}
+      type="button"
+      onClick={() => {
+        setSelectedOrderId(order.orderId);
+        setSearchParams({ order: order.orderId });
+      }}
+      className={cn(
+        "w-full rounded-2xl border p-4 text-left transition-all",
+        activeOrder?.orderId === order.orderId
+          ? "border-brand bg-brand-soft/60 shadow-soft"
+          : "border-border bg-surface hover:border-brand-border"
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold text-ink">
+            {order.restaurantName}
+          </p>
+          <p className="mt-0.5 font-mono text-[11px] text-ink-subtle">
+            {order.orderId}
           </p>
         </div>
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+            order.status === "CANCELLED"
+              ? "bg-danger-soft text-danger"
+              : order.status === "DELIVERED"
+                ? "bg-brand text-white"
+                : "bg-brand-soft text-brand-ink"
+          )}
+        >
+          {order.status.replace(/_/g, " ")}
+        </span>
+      </div>
+      <div className="mt-2 flex items-center justify-between text-xs text-ink-muted tabular-nums">
+        <span>
+          {order.items.length} item{order.items.length === 1 ? "" : "s"} ·{" "}
+          {new Date(order.createdAt).toLocaleDateString()}
+        </span>
+        <span className="font-mono font-semibold text-ink">
+          {formatINR(order.total)}
+        </span>
+      </div>
+    </button>
+  );
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
+      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+            Orders & tracking
+          </h1>
+          <p className="mt-1 text-sm text-ink-muted">
+            Status updates stream live from the simulated fulfillment engine.
+          </p>
+        </div>
+        <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-ink-muted">
+          Simulated tracking
+        </span>
       </div>
 
       {ordersQuery.isLoading ? (
@@ -112,108 +181,123 @@ export default function OrdersPage() {
           <Loader2 className="h-4 w-4 animate-spin text-brand" />
           Loading orders...
         </div>
-      ) : (ordersQuery.data?.orders.length ?? 0) === 0 ? (
+      ) : ordersQuery.isError ? (
+        <div className="mt-8 rounded-2xl border border-danger-border bg-danger-soft p-8 text-center text-sm text-danger">
+          <p className="font-semibold">Could not load your orders.</p>
+          <button
+            type="button"
+            onClick={() => ordersQuery.refetch()}
+            className="mt-3 rounded-xl bg-danger px-4 py-2 text-xs font-semibold text-white"
+          >
+            Retry
+          </button>
+        </div>
+      ) : orders.length === 0 ? (
         <div className="mt-10 rounded-3xl border border-dashed border-border bg-surface p-12 text-center">
           <Package className="mx-auto h-10 w-10 text-ink-subtle" />
           <p className="mt-3 font-semibold text-ink">No orders yet</p>
           <p className="mt-1 text-sm text-ink-muted">
-            Ask Genie for a meal and confirm your preview to track it live here.
+            Explore restaurants or ask Genie for a meal, then confirm your preview to track it live here.
           </p>
         </div>
       ) : (
         <div className="mt-6 grid gap-6 lg:grid-cols-12">
-          {/* Order list */}
-          <div className="space-y-3 lg:col-span-5">
-            {ordersQuery.data!.orders.map((order) => (
-              <button
-                key={order.orderId}
-                type="button"
-                onClick={() => {
-                  setSelectedOrderId(order.orderId);
-                  setSearchParams({ order: order.orderId });
-                }}
-                className={cn(
-                  "w-full rounded-2xl border p-4 text-left transition-all",
-                  activeOrder?.orderId === order.orderId
-                    ? "border-brand bg-brand-soft/60 shadow-soft"
-                    : "border-border bg-surface hover:border-brand-border"
-                )}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-mono text-xs font-semibold text-ink">
-                      {order.orderId}
-                    </p>
-                    <p className="mt-0.5 text-sm font-bold text-ink">
-                      {order.restaurantName}
-                    </p>
-                  </div>
-                  <span
-                    className={cn(
-                      "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
-                      order.status === "CANCELLED"
-                        ? "bg-danger-soft text-danger"
-                        : order.status === "DELIVERED"
-                          ? "bg-brand text-white"
-                          : "bg-brand-soft text-brand-ink"
-                    )}
-                  >
-                    {order.status.replace(/_/g, " ")}
-                  </span>
+          {/* Active & past lists */}
+          <div className="space-y-6 lg:col-span-5">
+            {activeOrders.length > 0 && (
+              <section aria-labelledby="active-orders-heading">
+                <h2
+                  id="active-orders-heading"
+                  className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-ink-subtle"
+                >
+                  Active ({activeOrders.length})
+                </h2>
+                <div className="space-y-2.5">
+                  {activeOrders.map(renderOrderCard)}
                 </div>
-                <div className="mt-2 flex items-center justify-between text-xs text-ink-muted tabular-nums">
-                  <span>{order.items.length} item(s)</span>
-                  <span className="font-mono font-semibold text-ink">
-                    {formatINR(order.total)}
-                  </span>
+              </section>
+            )}
+
+            {pastOrders.length > 0 && (
+              <section aria-labelledby="past-orders-heading">
+                <h2
+                  id="past-orders-heading"
+                  className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-ink-subtle"
+                >
+                  Past orders ({pastOrders.length})
+                </h2>
+                <div className="space-y-2.5">
+                  {pastOrders.map(renderOrderCard)}
                 </div>
-              </button>
-            ))}
+              </section>
+            )}
           </div>
 
-          {/* Live detail panel */}
+          {/* Detail & live timeline */}
           <div className="lg:col-span-7">
             {activeOrder && (
-              <div className="rounded-3xl border border-border bg-surface p-6 shadow-soft">
+              <div className="rounded-3xl border border-border bg-surface p-5 shadow-soft sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-xl font-bold text-ink">
                         {activeOrder.restaurantName}
                       </h2>
-                      {activeOrder.status !== "DELIVERED" &&
-                        activeOrder.status !== "CANCELLED" && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-ink">
-                            <Radio className="h-3 w-3 animate-pulse" />
-                            Live
+                      {!TERMINAL.has(activeOrder.status) && (
+                        sseState === "disconnected" ? (
+                          <button
+                            type="button"
+                            onClick={() => setSseRetryTick((n) => n + 1)}
+                            className="inline-flex items-center gap-1 rounded-full bg-spice-soft px-2.5 py-0.5 text-[11px] font-semibold text-spice"
+                          >
+                            <WifiOff className="h-3 w-3" />
+                            Retry live stream
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-semibold text-brand-ink">
+                            <Radio className="h-3 w-3" />
+                            Live updates
                           </span>
-                        )}
+                        )
+                      )}
                     </div>
-                    <p className="mt-0.5 font-mono text-xs text-ink-subtle">
-                      {activeOrder.orderId} · ETA ~{activeOrder.eta.totalEtaMinutes}{" "}
-                      min
+                    <p className="mt-0.5 font-mono text-xs text-ink-subtle tabular-nums">
+                      {activeOrder.orderId} · ETA ~
+                      {activeOrder.eta.totalEtaMinutes} min
                     </p>
                   </div>
 
-                  {CANCELLABLE.has(activeOrder.status) && (
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      disabled={cancelling}
-                      onClick={handleCancel}
-                      className="rounded-xl border border-danger-border bg-danger-soft px-3.5 py-2 text-xs font-semibold text-danger hover:opacity-90 disabled:opacity-60"
+                      onClick={() => ordersQuery.refetch()}
+                      aria-label="Refresh order status"
+                      className="rounded-xl border border-border p-2 text-ink-muted hover:bg-surface-soft hover:text-ink"
                     >
-                      {cancelling ? "Cancelling..." : "Cancel order"}
+                      <RefreshCw className="h-3.5 w-3.5" />
                     </button>
-                  )}
+                    {CANCELLABLE.has(activeOrder.status) && (
+                      <button
+                        type="button"
+                        disabled={cancelling}
+                        onClick={handleCancel}
+                        className="rounded-xl border border-danger-border bg-danger-soft px-3.5 py-2 text-xs font-semibold text-danger hover:opacity-90 disabled:opacity-60"
+                      >
+                        {cancelling ? "Cancelling..." : "Cancel order"}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {error && (
-                  <div className="mt-4 rounded-xl border border-danger-border bg-danger-soft px-3.5 py-2 text-xs text-danger">
+                  <div
+                    role="alert"
+                    className="mt-4 rounded-xl border border-danger-border bg-danger-soft px-3.5 py-2 text-xs text-danger"
+                  >
                     {error}
                   </div>
                 )}
 
-                {/* Timeline */}
                 {activeOrder.status === "CANCELLED" ? (
                   <div className="mt-5 flex items-center gap-2.5 rounded-2xl border border-danger-border bg-danger-soft p-4 text-sm text-danger">
                     <XCircle className="h-5 w-5 shrink-0" />
@@ -225,14 +309,22 @@ export default function OrdersPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="mt-6 space-y-3">
+                  <ol
+                    aria-label="Order status timeline"
+                    className="mt-6 space-y-3.5"
+                  >
                     {STEPS.map((step, idx) => {
                       const done = idx <= currentStepIdx;
+                      const current = idx === currentStepIdx;
                       const historyEvent = activeOrder.statusHistory.find(
                         (h) => h.status === step.status
                       );
                       return (
-                        <div key={step.status} className="flex items-start gap-3">
+                        <li
+                          key={step.status}
+                          aria-current={current ? "step" : undefined}
+                          className="flex items-start gap-3"
+                        >
                           <span
                             className={cn(
                               "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border",
@@ -259,7 +351,7 @@ export default function OrdersPage() {
                             {historyEvent && (
                               <p className="text-xs text-ink-muted">
                                 {historyEvent.note} ·{" "}
-                                <span className="font-mono text-[11px]">
+                                <span className="font-mono text-[11px] tabular-nums">
                                   {new Date(
                                     historyEvent.timestamp
                                   ).toLocaleTimeString()}
@@ -267,18 +359,19 @@ export default function OrdersPage() {
                               </p>
                             )}
                           </div>
-                        </div>
+                        </li>
                       );
                     })}
-                  </div>
+                  </ol>
                 )}
 
-                <div className="mt-6 space-y-2 border-t border-border pt-4 text-sm">
+                {/* Receipt breakdown */}
+                <div className="mt-6 space-y-2 border-t border-border pt-4 text-sm tabular-nums">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+                    Receipt
+                  </p>
                   {activeOrder.items.map((i) => (
-                    <div
-                      key={i.itemId}
-                      className="flex justify-between tabular-nums"
-                    >
+                    <div key={i.itemId} className="flex justify-between gap-2">
                       <span className="text-ink-muted">
                         {i.quantity}× {i.name}
                       </span>
@@ -287,8 +380,20 @@ export default function OrdersPage() {
                       </span>
                     </div>
                   ))}
-                  <div className="flex justify-between border-t border-border pt-2 font-bold text-ink tabular-nums">
-                    <span>Total paid</span>
+                  <div className="flex justify-between text-xs text-ink-muted pt-1">
+                    <span>Subtotal</span>
+                    <span className="font-mono">
+                      {formatINR(activeOrder.subtotal)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-xs text-ink-muted">
+                    <span>Delivery fee</span>
+                    <span className="font-mono">
+                      {formatINR(activeOrder.deliveryFee)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t border-border pt-2 font-bold text-ink">
+                    <span>Total</span>
                     <span className="font-mono">
                       {formatINR(activeOrder.total)}
                     </span>
