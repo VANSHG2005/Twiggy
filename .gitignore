@@ -14,3 +14,6 @@ playwright-report
 test-results
 .vite
 *.tsbuildinfo
+docs/GENIE_MARKET_READY_MASTER_PROMPT.md
+docs/MASTER_PROMPT_PHASED.md
+docs/UI_REDESIGN_MASTER_PROMPT.md
