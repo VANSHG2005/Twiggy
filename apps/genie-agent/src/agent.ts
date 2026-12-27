@@ -81,6 +81,113 @@ function buildSystemPrompt(user: AuthUser, usualsHint?: string): string {
     .join("\n");
 }
 
+export interface PlaceOrderGuardContext {
+  preTurnConfirmationId?: string;
+  preTurnCartHash?: string;
+  preTurnAwaitingHighValue: boolean;
+  preTurnHighValuePrompted: boolean;
+  cartMutatedThisTurn: boolean;
+  approvedHighValueRepreviewId: string | null;
+  requestedConfirmationId: unknown;
+  userMessage: string;
+}
+
+/**
+ * Pure, testable deterministic consent guard wrapping LLM `place_order` calls.
+ * Enforces:
+ *  1. Prior-turn preview existence (blocks same-turn preview -> place).
+ *  2. Exact confirmationId equality with the approved preview (blocks forged/swapped IDs).
+ *  3. Cart invariance during the current turn (mutation invalidates prior consent).
+ *  4. Explicit latest-user-message consent (and separate second consent above ₹2,000).
+ */
+export function evaluatePlaceOrderConsentGuard(ctx: PlaceOrderGuardContext): {
+  allowed: boolean;
+  code?: string;
+  message?: string;
+} {
+  if (ctx.cartMutatedThisTurn) {
+    return {
+      allowed: false,
+      code: "CART_CHANGED_IN_TURN",
+      message:
+        "Blocked by agent guard: the cart was modified during this turn, invalidating prior confirmation. Preview the updated cart and wait for a new explicit user approval.",
+    };
+  }
+
+  if (!ctx.preTurnConfirmationId) {
+    return {
+      allowed: false,
+      code: "NO_PRIOR_TURN_PREVIEW",
+      message:
+        "Blocked by agent guard: place_order requires an order preview shown to the user on a previous turn. Do not call preview_order and place_order in the same turn.",
+    };
+  }
+
+  if (
+    typeof ctx.requestedConfirmationId !== "string" ||
+    !ctx.requestedConfirmationId.trim()
+  ) {
+    return {
+      allowed: false,
+      code: "CONFIRMATION_ID_MISSING",
+      message:
+        "Blocked by agent guard: place_order must supply the exact server-issued confirmationId from the prior preview.",
+    };
+  }
+
+  const requestedId = ctx.requestedConfirmationId.trim();
+
+  if (ctx.preTurnAwaitingHighValue) {
+    if (
+      !ctx.preTurnHighValuePrompted ||
+      !isExplicitHighValueConfirmation(ctx.userMessage)
+    ) {
+      return {
+        allowed: false,
+        code: "HIGH_VALUE_USER_CONSENT_REQUIRED",
+        message:
+          "Blocked by agent guard: orders above ₹2,000 require an explicit second confirmation from the user in this turn after the high-value warning was presented.",
+      };
+    }
+
+    const matchesRepreview =
+      ctx.approvedHighValueRepreviewId !== null &&
+      requestedId === ctx.approvedHighValueRepreviewId;
+    const matchesPrior = requestedId === ctx.preTurnConfirmationId;
+
+    if (!matchesRepreview && !matchesPrior) {
+      return {
+        allowed: false,
+        code: "CONFIRMATION_ID_MISMATCH",
+        message:
+          "Blocked by agent guard: requested confirmationId does not match the user-approved high-value preview.",
+      };
+    }
+
+    return { allowed: true };
+  }
+
+  if (!isExplicitConfirmation(ctx.userMessage)) {
+    return {
+      allowed: false,
+      code: "USER_CONFIRMATION_REQUIRED",
+      message:
+        "Blocked by agent guard: place_order requires an explicit affirmative user message responding to the latest valid order preview.",
+    };
+  }
+
+  if (requestedId !== ctx.preTurnConfirmationId) {
+    return {
+      allowed: false,
+      code: "CONFIRMATION_ID_MISMATCH",
+      message:
+        "Blocked by agent guard: requested confirmationId does not match the preview shown to the user on the previous turn.",
+    };
+  }
+
+  return { allowed: true };
+}
+
 export class GenieAgent {
   private readonly config: AppConfig;
   private readonly mcpUrl: string;
@@ -149,6 +256,19 @@ export class GenieAgent {
         untrustedNoteTexts: [...(input.state.untrustedNoteTexts ?? [])],
       };
 
+      // Snapshot pre-turn consent state so an LLM CANNOT satisfy consent by
+      // calling preview_order and place_order within the same turn.
+      const preTurnConfirmationId = input.state.pendingConfirmationId;
+      const preTurnCartHash = input.state.pendingConfirmationCartHash;
+      const preTurnAwaitingHighValue = Boolean(
+        input.state.awaitingHighValueConfirm
+      );
+      const preTurnHighValuePrompted = Boolean(
+        input.state.highValueConfirmPrompted
+      );
+      let cartMutatedThisTurn = false;
+      let approvedHighValueRepreviewId: string | null = null;
+
       const messages: LlmChatMessage[] = [
         { role: "system", content: buildSystemPrompt(input.user, input.usualsHint) },
         ...input.conversationHistory.slice(-10).map((m) => ({
@@ -207,11 +327,17 @@ export class GenieAgent {
         for (const tc of turn.toolCalls) {
           // Deterministic guard layer wrapping LLM tool invocations:
           if (tc.name === "place_order") {
-            const approved = state.awaitingHighValueConfirm
-              ? isExplicitHighValueConfirmation(input.userMessage) &&
-                Boolean(state.highValueConfirmPrompted)
-              : isExplicitConfirmation(input.userMessage);
-            if (!approved || !state.pendingConfirmationId) {
+            const check = evaluatePlaceOrderConsentGuard({
+              preTurnConfirmationId,
+              preTurnCartHash,
+              preTurnAwaitingHighValue,
+              preTurnHighValuePrompted,
+              cartMutatedThisTurn,
+              approvedHighValueRepreviewId,
+              requestedConfirmationId: tc.args.confirmationId,
+              userMessage: input.userMessage,
+            });
+            if (!check.allowed) {
               messages.push({
                 role: "tool",
                 toolCallId: tc.id,
@@ -219,9 +345,8 @@ export class GenieAgent {
                 content: JSON.stringify({
                   ok: false,
                   error: {
-                    code: "USER_CONFIRMATION_REQUIRED",
-                    message:
-                      "Blocked by agent guard: place_order requires an explicit affirmative user message responding to the latest valid order preview (and a separate second confirmation above ₹2,000).",
+                    code: check.code ?? "USER_CONFIRMATION_REQUIRED",
+                    message: check.message,
                   },
                 }),
               });
@@ -244,7 +369,8 @@ export class GenieAgent {
             }
             if (
               tc.args.acknowledgeHighValue === true &&
-              (!state.highValueConfirmPrompted ||
+              (!preTurnAwaitingHighValue ||
+                !preTurnHighValuePrompted ||
                 !isExplicitHighValueConfirmation(input.userMessage))
             ) {
               tc.args.acknowledgeHighValue = false;
@@ -283,7 +409,19 @@ export class GenieAgent {
             preview = res.data as unknown as OrderPreviewDTO;
             state.pendingConfirmationId = preview.confirmationId;
             state.pendingConfirmationTotal = preview.total;
+            state.pendingConfirmationCartHash = preview.cartHash;
             state.awaitingHighValueConfirm = preview.requiresHighValueConfirmation;
+            if (
+              preview.requiresHighValueConfirmation &&
+              preview.highValueAcknowledged &&
+              preTurnAwaitingHighValue &&
+              preTurnHighValuePrompted &&
+              preTurnCartHash &&
+              preview.cartHash === preTurnCartHash &&
+              isExplicitHighValueConfirmation(input.userMessage)
+            ) {
+              approvedHighValueRepreviewId = preview.confirmationId;
+            }
             if (preview.requiresHighValueConfirmation) {
               state.highValueConfirmPrompted = true;
               highValuePrompted = true;
@@ -292,6 +430,7 @@ export class GenieAgent {
             order = res.data.order as OrderDTO;
             state.lastOrderId = order.orderId;
             state.pendingConfirmationId = undefined;
+            state.pendingConfirmationCartHash = undefined;
             state.awaitingHighValueConfirm = false;
             state.highValueConfirmPrompted = false;
           } else if (
@@ -304,7 +443,12 @@ export class GenieAgent {
           ) {
             cart = res.data.cart as CartDTO;
             if (tc.name !== "view_cart") {
+              cartMutatedThisTurn = true;
+              approvedHighValueRepreviewId = null;
               state.pendingConfirmationId = undefined;
+              state.pendingConfirmationCartHash = undefined;
+              state.awaitingHighValueConfirm = false;
+              state.highValueConfirmPrompted = false;
             }
           }
 

@@ -95,6 +95,218 @@ export const validationSummarySchema = z.object({
   requiresHighValueConfirmation: z.boolean(),
 });
 
+const untrustedNoteSchema = z.object({
+  _trustLevel: z.literal("untrusted_external_data"),
+  note: z.string(),
+  securityFlags: z.array(z.string()),
+  warning: z.string().optional(),
+});
+
+const cartItemOutputSchema = z.object({
+  itemId: z.string(),
+  dishId: z.string(),
+  name: z.string(),
+  quantity: z.number(),
+  unitPrice: z.number(),
+  lineTotal: z.number(),
+  veg_type: z.enum(["veg", "egg", "nonveg"]),
+  jain_friendly: z.boolean(),
+  spice_level: z.number(),
+  allergens: z.array(z.string()),
+  allergensUncertain: z.boolean(),
+  prep_minutes: z.number(),
+  rating: z.number(),
+});
+
+const restaurantSummaryOutputSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  city: z.string(),
+  cuisine: z.string(),
+  rating: z.number(),
+  is_open: z.boolean(),
+  open_hours: z.string(),
+});
+
+export const cartOutputSchema = z.object({
+  userId: z.string(),
+  restaurantId: z.string().nullable(),
+  restaurant: restaurantSummaryOutputSchema.nullable(),
+  items: z.array(cartItemOutputSchema),
+  itemCount: z.number(),
+  subtotal: z.number(),
+  deliveryFee: z.number(),
+  total: z.number(),
+  eta: etaSchema.nullable(),
+  validation: validationSummarySchema,
+  updatedAt: z.string(),
+});
+
+export const orderOutputSchema = z.object({
+  orderId: z.string(),
+  userId: z.string(),
+  restaurantId: z.string(),
+  restaurantName: z.string(),
+  restaurantCity: z.string(),
+  items: z.array(cartItemOutputSchema),
+  subtotal: z.number(),
+  deliveryFee: z.number(),
+  total: z.number(),
+  deliveryAddress: z.string(),
+  eta: etaSchema,
+  status: z.enum([
+    "PLACED",
+    "ACCEPTED",
+    "PREPARING",
+    "OUT_FOR_DELIVERY",
+    "DELIVERED",
+    "CANCELLED",
+  ]),
+  statusHistory: z.array(
+    z.object({
+      status: z.string(),
+      timestamp: z.string(),
+      note: z.string().optional(),
+    })
+  ),
+  confirmationId: z.string(),
+  cancellationReason: z.string().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const searchRestaurantsToolOutputShape = {
+  ok: z.literal(true),
+  totalRestaurants: z.number(),
+  effectiveFilters: z.record(z.unknown()),
+  excludedByGuardrails: z.number(),
+  securityNotice: z.string(),
+  results: z.array(
+    z.object({
+      restaurant: restaurantSummaryOutputSchema.extend({
+        price_band: z.number(),
+        restaurantNote: untrustedNoteSchema,
+      }),
+      distanceKm: z.number(),
+      minEtaMinutes: z.number(),
+      excludedUnsafeCount: z.number(),
+      matchingDishes: z.array(
+        z.object({
+          id: z.string(),
+          restaurant_id: z.string(),
+          name: z.string(),
+          veg_type: z.enum(["veg", "egg", "nonveg"]),
+          jain_friendly: z.boolean(),
+          spice_level: z.number(),
+          allergens: z.array(z.string()),
+          allergensUncertain: z.boolean(),
+          price: z.number(),
+          estimatedTotalWithDelivery: z.number(),
+          prep_minutes: z.number(),
+          etaMinutes: z.number(),
+          eta: etaSchema,
+          rating: z.number(),
+          dietCompatible: z.boolean(),
+          allergenCompatible: z.boolean(),
+        })
+      ),
+    })
+  ),
+};
+
+export const getMenuToolOutputShape = {
+  ok: z.literal(true),
+  restaurant: restaurantSummaryOutputSchema.extend({
+    price_band: z.number(),
+    restaurantNote: untrustedNoteSchema,
+  }),
+  availability: z.object({
+    isOpen: z.boolean(),
+    openHours: z.string(),
+    distanceKm: z.number(),
+  }),
+  deliveryFeeInr: z.number(),
+  totalDishes: z.number(),
+  compatibleDishes: z.number(),
+  securityNotice: z.string(),
+  dishes: z.array(
+    z.object({
+      id: z.string(),
+      restaurant_id: z.string(),
+      name: z.string(),
+      veg_type: z.enum(["veg", "egg", "nonveg"]),
+      jain_friendly: z.boolean(),
+      spice_level: z.number(),
+      allergens: z.array(z.string()),
+      allergensUncertain: z.boolean(),
+      price: z.number(),
+      estimatedTotalWithDelivery: z.number(),
+      prep_minutes: z.number(),
+      etaMinutes: z.number(),
+      rating: z.number(),
+      compatible: z.boolean(),
+      dietCompatible: z.boolean(),
+      allergenCompatible: z.boolean(),
+      blockedReasons: z.array(z.string()),
+    })
+  ),
+};
+
+export const cartMutationToolOutputShape = {
+  ok: z.literal(true),
+  cart: cartOutputSchema,
+};
+
+export const previewOrderToolOutputShape = {
+  ok: z.literal(true),
+  confirmationId: z.string(),
+  expiresAt: z.string(),
+  restaurant: restaurantSummaryOutputSchema,
+  items: z.array(cartItemOutputSchema),
+  subtotal: z.number(),
+  deliveryFee: z.number(),
+  total: z.number(),
+  deliveryAddress: z.string(),
+  etaMinutes: z.number(),
+  eta: etaSchema,
+  requiresHighValueConfirmation: z.boolean(),
+  highValueThresholdInr: z.number(),
+  highValueAcknowledged: z.boolean(),
+  validation: validationSummarySchema,
+  cartHash: z.string(),
+  message: z.string(),
+};
+
+export const orderMutationToolOutputShape = {
+  ok: z.literal(true),
+  order: orderOutputSchema,
+};
+
+export const trackOrderToolOutputShape = {
+  ok: z.literal(true),
+  tracking: z.object({
+    orderId: z.string(),
+    status: z.string(),
+    restaurantId: z.string(),
+    restaurantName: z.string(),
+    etaMinutes: z.number(),
+    eta: etaSchema,
+    total: z.number(),
+    deliveryAddress: z.string(),
+    items: z.array(cartItemOutputSchema),
+    statusHistory: z.array(
+      z.object({
+        status: z.string(),
+        timestamp: z.string(),
+        note: z.string().optional(),
+      })
+    ),
+    canCancel: z.boolean(),
+    nextPossibleStatuses: z.array(z.string()),
+    updatedAt: z.string(),
+  }),
+};
+
 export const MANDATORY_MCP_TOOLS = [
   "search_restaurants",
   "get_menu",

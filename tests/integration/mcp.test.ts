@@ -140,11 +140,16 @@ describe("Twiggy MCP Streamable HTTP server integration tests", () => {
     );
 
     try {
-      // 1. Verify all 8 mandatory tools are registered
+      // 1. Verify all 8 mandatory tools are registered WITH typed outputSchema
       const listRes = await clientA.listTools();
       const toolNames = listRes.tools.map((t) => t.name);
       for (const required of MANDATORY_MCP_TOOLS) {
         expect(toolNames, `Missing tool ${required}`).toContain(required);
+        const toolDef = listRes.tools.find((t) => t.name === required);
+        expect(
+          toolDef?.outputSchema,
+          `Missing outputSchema on ${required}`
+        ).toBeDefined();
       }
 
       // 2. Cross-user MCP session hijack attempt blocked

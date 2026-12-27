@@ -432,4 +432,63 @@ describe("Twiggy Commerce API integration tests", () => {
       .set("Authorization", `Bearer ${userA.token}`);
     expect(stillCancelled.body.status).toBe("CANCELLED");
   });
+
+  it("enforces real single-use confirmationId lifecycle for group orders", async () => {
+    const { body: org } = await request(app).post("/api/eval/token").send({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 500,
+    });
+
+    const created = await request(app)
+      .post("/api/groups")
+      .set("Authorization", `Bearer ${org.token}`)
+      .send({ title: "Audit Test Group", restaurantId: "R001" });
+    expect(created.status).toBe(201);
+    const groupId = created.body.group.groupId as string;
+
+    const add = await request(app)
+      .post(`/api/groups/${groupId}/items`)
+      .set("Authorization", `Bearer ${org.token}`)
+      .send({ dishId: "D0001", quantity: 1 });
+    expect(add.status).toBe(201);
+
+    // Placing without a real confirmationId is rejected
+    const noConf = await request(app)
+      .post(`/api/groups/${groupId}/place`)
+      .set("Authorization", `Bearer ${org.token}`)
+      .send({});
+    expect(noConf.status).toBe(400);
+
+    // Synthetic/fabricated confirmationId is rejected
+    const fakeConf = await request(app)
+      .post(`/api/groups/${groupId}/place`)
+      .set("Authorization", `Bearer ${org.token}`)
+      .send({ confirmationId: `grp_cf_${groupId}_fake` });
+    expect(fakeConf.status).toBe(400);
+
+    // Real preview generates expiring server-side confirmationId (cf_...)
+    const preview = await request(app)
+      .post(`/api/groups/${groupId}/preview`)
+      .set("Authorization", `Bearer ${org.token}`)
+      .send({});
+    expect(preview.status).toBe(200);
+    expect(preview.body.confirmationId).toMatch(/^cf_/);
+
+    // Placing with valid confirmationId succeeds and consumes it
+    const placed = await request(app)
+      .post(`/api/groups/${groupId}/place`)
+      .set("Authorization", `Bearer ${org.token}`)
+      .send({ confirmationId: preview.body.confirmationId });
+    expect(placed.status).toBe(201);
+    expect(placed.body.order.confirmationId).toBe(preview.body.confirmationId);
+
+    // Replay is rejected
+    const replay = await request(app)
+      .post(`/api/groups/${groupId}/place`)
+      .set("Authorization", `Bearer ${org.token}`)
+      .send({ confirmationId: preview.body.confirmationId });
+    expect(replay.status).toBe(409);
+  });
 });

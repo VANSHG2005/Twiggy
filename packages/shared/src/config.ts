@@ -130,7 +130,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       500,
       parseIntSafe(env.ORDER_SIMULATOR_INTERVAL_MS, 15000)
     ),
-    evalTokenEnabled: parseBool(env.EVAL_TOKEN_ENABLED, true),
+    evalTokenEnabled: parseBool(env.EVAL_TOKEN_ENABLED, !isProduction),
     rateLimitWindowMs: Math.max(
       1000,
       parseIntSafe(env.RATE_LIMIT_WINDOW_MS, 60000)

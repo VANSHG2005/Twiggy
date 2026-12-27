@@ -7,12 +7,76 @@ import type { CommerceContainer } from "@twiggy/commerce";
 import { AppError, type AuthUser, type Logger } from "@twiggy/shared";
 import { createTwiggyMcpServer } from "./tools.js";
 
-interface ManagedMcpSession {
+export interface ManagedMcpSession {
   userId: string;
   transport: StreamableHTTPServerTransport;
   server: McpServer;
   createdAt: number;
   lastSeenAt: number;
+}
+
+/**
+ * Abstraction over MCP session tracking.
+ * Defaults to a bounded in-memory registry for single-instance deployments;
+ * horizontal multi-replica deployments can supply a shared store / sticky routing.
+ */
+export interface McpSessionRegistry {
+  get(sessionId: string): ManagedMcpSession | undefined;
+  set(sessionId: string, session: ManagedMcpSession): void;
+  delete(sessionId: string): boolean;
+  size(): number;
+  entries(): IterableIterator<[string, ManagedMcpSession]>;
+  clear(): void;
+}
+
+export class InMemoryMcpSessionRegistry implements McpSessionRegistry {
+  private readonly map = new Map<string, ManagedMcpSession>();
+  private readonly maxSessions: number;
+
+  constructor(maxSessions = 2000) {
+    this.maxSessions = Math.max(10, maxSessions);
+  }
+
+  public get(sessionId: string): ManagedMcpSession | undefined {
+    return this.map.get(sessionId);
+  }
+
+  public set(sessionId: string, session: ManagedMcpSession): void {
+    if (this.map.size >= this.maxSessions && !this.map.has(sessionId)) {
+      // Evict the oldest idle session to bound memory usage
+      let oldestKey: string | undefined;
+      let oldestSeen = Infinity;
+      for (const [k, v] of this.map.entries()) {
+        if (v.lastSeenAt < oldestSeen) {
+          oldestSeen = v.lastSeenAt;
+          oldestKey = k;
+        }
+      }
+      if (oldestKey) {
+        const evicted = this.map.get(oldestKey);
+        this.map.delete(oldestKey);
+        void evicted?.transport.close().catch(() => {});
+        void evicted?.server.close().catch(() => {});
+      }
+    }
+    this.map.set(sessionId, session);
+  }
+
+  public delete(sessionId: string): boolean {
+    return this.map.delete(sessionId);
+  }
+
+  public size(): number {
+    return this.map.size;
+  }
+
+  public entries(): IterableIterator<[string, ManagedMcpSession]> {
+    return this.map.entries();
+  }
+
+  public clear(): void {
+    this.map.clear();
+  }
 }
 
 function sendJsonRpcError(
@@ -40,6 +104,7 @@ export interface MountMcpOptions {
   commerce: CommerceContainer;
   logger: Logger;
   path?: string;
+  sessionRegistry?: McpSessionRegistry;
 }
 
 export interface McpEndpointHandle {
@@ -58,7 +123,8 @@ export function mountMcpEndpoint(
 ): McpEndpointHandle {
   const { commerce, logger } = opts;
   const endpointPath = opts.path ?? "/mcp";
-  const sessions = new Map<string, ManagedMcpSession>();
+  const sessions: McpSessionRegistry =
+    opts.sessionRegistry ?? new InMemoryMcpSessionRegistry();
 
   const authenticate = async (
     req: Request,
@@ -147,7 +213,7 @@ export function mountMcpEndpoint(
       transportRef = transport;
 
       transport.onclose = () => {
-        if (transport.sessionId && sessions.has(transport.sessionId)) {
+        if (transport.sessionId && sessions.get(transport.sessionId)) {
           sessions.delete(transport.sessionId);
           logger.debug("MCP session closed", {
             sessionId: transport.sessionId,
@@ -244,7 +310,7 @@ export function mountMcpEndpoint(
   sweepTimer.unref?.();
 
   return {
-    activeSessionCount: () => sessions.size,
+    activeSessionCount: () => sessions.size(),
     closeAll: async () => {
       clearInterval(sweepTimer);
       for (const [, s] of sessions.entries()) {

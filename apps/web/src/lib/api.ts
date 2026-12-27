@@ -240,10 +240,15 @@ export const api = {
       `/api/groups/${encodeURIComponent(codeOrId)}/items`,
       { method: "POST", body: JSON.stringify(body) }
     ),
-  placeGroup: (codeOrId: string, highValueConfirmed = false) =>
+  previewGroup: (codeOrId: string, acknowledgeHighValue = false) =>
+    apiFetch<OrderPreviewDTO>(
+      `/api/groups/${encodeURIComponent(codeOrId)}/preview`,
+      { method: "POST", body: JSON.stringify({ acknowledgeHighValue }) }
+    ),
+  placeGroup: (codeOrId: string, confirmationId: string) =>
     apiFetch<{ order: OrderDTO }>(
       `/api/groups/${encodeURIComponent(codeOrId)}/place`,
-      { method: "POST", body: JSON.stringify({ highValueConfirmed }) }
+      { method: "POST", body: JSON.stringify({ confirmationId }) }
     ),
 
   // Genie

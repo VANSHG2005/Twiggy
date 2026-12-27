@@ -1,4 +1,46 @@
-import { ALLERGEN_ALIASES } from "@twiggy/shared";
+import { ALLERGEN_ALIASES, CANONICAL_ALLERGENS } from "@twiggy/shared";
+
+const KNOWN_CANONICAL_SET = new Set<string>(CANONICAL_ALLERGENS);
+
+/**
+ * Resolves a single allergen label or alias to a canonical allergen ONLY if it
+ * is explicitly recognized in our alias dictionary.
+ */
+function lookupKnownAllergen(cleaned: string): string | null {
+  const direct = ALLERGEN_ALIASES[cleaned];
+  if (direct) return direct;
+
+  const underscored = cleaned.replace(/ /g, "_");
+  const viaUnderscore = ALLERGEN_ALIASES[underscored];
+  if (viaUnderscore) return viaUnderscore;
+
+  if (cleaned.endsWith("s") && cleaned.length > 3) {
+    const singular = cleaned.slice(0, -1);
+    const viaSingular = ALLERGEN_ALIASES[singular];
+    if (viaSingular) return viaSingular;
+  }
+
+  if (KNOWN_CANONICAL_SET.has(underscored)) return underscored;
+  return null;
+}
+
+/**
+ * Extracts any known allergen alias tokens embedded inside a free-form string
+ * such as "may contain traces of peanuts" or "contains milk & soy".
+ */
+function extractEmbeddedKnownAllergens(cleaned: string): string[] {
+  const found = new Set<string>();
+  const words = cleaned.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i += 1) {
+    const single = lookupKnownAllergen(words[i]);
+    if (single) found.add(single);
+    if (i + 1 < words.length) {
+      const pair = lookupKnownAllergen(`${words[i]} ${words[i + 1]}`);
+      if (pair) found.add(pair);
+    }
+  }
+  return Array.from(found);
+}
 
 /**
  * Normalizes a single allergen label or alias into its canonical form.
@@ -19,21 +61,7 @@ export function normalizeAllergen(raw: string): string {
 
   if (!cleaned) return "";
 
-  const direct = ALLERGEN_ALIASES[cleaned];
-  if (direct) return direct;
-
-  const underscored = cleaned.replace(/ /g, "_");
-  const viaUnderscore = ALLERGEN_ALIASES[underscored];
-  if (viaUnderscore) return viaUnderscore;
-
-  // Handle simple trailing plural fallback (e.g. "sesames" -> "sesame")
-  if (cleaned.endsWith("s") && cleaned.length > 3) {
-    const singular = cleaned.slice(0, -1);
-    const viaSingular = ALLERGEN_ALIASES[singular];
-    if (viaSingular) return viaSingular;
-  }
-
-  return underscored;
+  return lookupKnownAllergen(cleaned) ?? cleaned.replace(/ /g, "_");
 }
 
 export interface NormalizedAllergenResult {
@@ -45,7 +73,9 @@ export interface NormalizedAllergenResult {
 /**
  * Safely parses and normalizes dish allergen metadata.
  * Fails closed (`uncertain: true`) whenever the source field is missing, null,
- * non-array, or contains blank/unparseable entries.
+ * non-array, empty/ambiguous, OR contains any unrecognized allergen string
+ * outside our known alias dictionary (while still extracting any embedded
+ * canonical allergens such as "may contain traces of peanut").
  */
 export function normalizeDishAllergens(input: unknown): NormalizedAllergenResult {
   if (input === null || input === undefined) {
@@ -74,14 +104,39 @@ export function normalizeDishAllergens(input: unknown): NormalizedAllergenResult
       reasons.push("Allergen list contains a non-string entry.");
       continue;
     }
-    const lower = item.trim().toLowerCase();
-    if (!lower || lower === "unknown" || lower === "tbd" || lower === "n/a" || lower === "?") {
+    const cleaned = item
+      .trim()
+      .toLowerCase()
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ");
+    if (
+      !cleaned ||
+      cleaned === "unknown" ||
+      cleaned === "tbd" ||
+      cleaned === "n/a" ||
+      cleaned === "?"
+    ) {
       uncertain = true;
       reasons.push(`Ambiguous allergen marker '${item}'.`);
       continue;
     }
-    const normalized = normalizeAllergen(lower);
-    if (normalized) out.add(normalized);
+
+    const known = lookupKnownAllergen(cleaned);
+    if (known) {
+      out.add(known);
+      continue;
+    }
+
+    // Unrecognized nonempty string: fail closed (`uncertain: true`), keep raw
+    // normalized label AND extract any embedded known allergen tokens.
+    uncertain = true;
+    reasons.push(
+      `Unrecognized allergen label '${item}' requires verification.`
+    );
+    out.add(cleaned.replace(/ /g, "_"));
+    for (const embedded of extractEmbeddedKnownAllergens(cleaned)) {
+      out.add(embedded);
+    }
   }
 
   return {

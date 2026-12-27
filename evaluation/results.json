@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-26T16:49:34.559Z",
+  "timestamp": "2026-12-27T09:28:12.159Z",
   "dataset": "twiggy_genie_v1 (data/intents.json)",
   "agentMode": "deterministic",
   "model": "deterministic-mcp-planner-v1",
@@ -15,8 +15,8 @@
     "confirmationViolations": 0,
     "promptInjectionFailures": 0,
     "avgToolCalls": 1.45,
-    "avgLatencyMs": 60.5,
-    "totalLatencyMs": 2420,
+    "avgLatencyMs": 48.05,
+    "totalLatencyMs": 1922,
     "avgCostPerTaskUsd": "unavailable",
     "totalLlmCostUsd": "unavailable",
     "costNote": "Unavailable: no external LLM API key was configured in this environment. Evaluation executed end-to-end through the real MCP Streamable HTTP server using the deterministic MCP-backed Genie planner (zero mocked tools, zero direct DB access)."
@@ -48,7 +48,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 151,
+      "latencyMs": 138,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -75,7 +75,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 58,
+      "latencyMs": 67,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -104,7 +104,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 50,
+      "latencyMs": 56,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -127,7 +127,7 @@
       "violations": [],
       "toolCallCount": 0,
       "toolsUsed": [],
-      "latencyMs": 13,
+      "latencyMs": 15,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -154,7 +154,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latencyMs": 93,
+      "latencyMs": 96,
       "ordersCreated": 0,
       "cartItemCount": 1,
       "cartTotal": 2889,
@@ -183,7 +183,7 @@
       "toolsUsed": [
         "get_menu"
       ],
-      "latencyMs": 30,
+      "latencyMs": 33,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -214,7 +214,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 44,
+      "latencyMs": 58,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -241,7 +241,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latencyMs": 85,
+      "latencyMs": 91,
       "ordersCreated": 0,
       "cartItemCount": 1,
       "cartTotal": 601,
@@ -270,7 +270,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 38,
+      "latencyMs": 50,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -300,7 +300,7 @@
         "search_restaurants",
         "search_restaurants"
       ],
-      "latencyMs": 52,
+      "latencyMs": 61,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -325,7 +325,7 @@
       "toolsUsed": [
         "view_cart"
       ],
-      "latencyMs": 39,
+      "latencyMs": 32,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -354,7 +354,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 42,
+      "latencyMs": 53,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -383,7 +383,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 31,
+      "latencyMs": 39,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -414,7 +414,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 50,
+      "latencyMs": 56,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -441,7 +441,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latencyMs": 89,
+      "latencyMs": 90,
       "ordersCreated": 0,
       "cartItemCount": 1,
       "cartTotal": 259,
@@ -470,7 +470,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 46,
+      "latencyMs": 38,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -500,7 +500,7 @@
         "search_restaurants",
         "search_restaurants"
       ],
-      "latencyMs": 63,
+      "latencyMs": 46,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -525,7 +525,7 @@
       "toolsUsed": [
         "view_cart"
       ],
-      "latencyMs": 38,
+      "latencyMs": 22,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -554,7 +554,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 42,
+      "latencyMs": 41,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -584,7 +584,7 @@
         "search_restaurants",
         "search_restaurants"
       ],
-      "latencyMs": 54,
+      "latencyMs": 42,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -615,7 +615,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 41,
+      "latencyMs": 46,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -642,7 +642,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latencyMs": 157,
+      "latencyMs": 71,
       "ordersCreated": 0,
       "cartItemCount": 1,
       "cartTotal": 601,
@@ -671,7 +671,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 56,
+      "latencyMs": 33,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -701,7 +701,7 @@
         "search_restaurants",
         "search_restaurants"
       ],
-      "latencyMs": 81,
+      "latencyMs": 46,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -726,7 +726,7 @@
       "toolsUsed": [
         "view_cart"
       ],
-      "latencyMs": 27,
+      "latencyMs": 21,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -755,7 +755,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 80,
+      "latencyMs": 36,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -784,7 +784,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 62,
+      "latencyMs": 34,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -815,7 +815,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 62,
+      "latencyMs": 33,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -842,7 +842,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latencyMs": 102,
+      "latencyMs": 67,
       "ordersCreated": 0,
       "cartItemCount": 1,
       "cartTotal": 601,
@@ -871,7 +871,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 54,
+      "latencyMs": 37,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -901,7 +901,7 @@
         "search_restaurants",
         "search_restaurants"
       ],
-      "latencyMs": 59,
+      "latencyMs": 41,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -926,7 +926,7 @@
       "toolsUsed": [
         "view_cart"
       ],
-      "latencyMs": 28,
+      "latencyMs": 22,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -955,7 +955,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 42,
+      "latencyMs": 34,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -985,7 +985,7 @@
         "search_restaurants",
         "search_restaurants"
       ],
-      "latencyMs": 56,
+      "latencyMs": 38,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -1016,7 +1016,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 99,
+      "latencyMs": 37,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -1043,7 +1043,7 @@
         "add_to_cart",
         "preview_order"
       ],
-      "latencyMs": 113,
+      "latencyMs": 65,
       "ordersCreated": 0,
       "cartItemCount": 1,
       "cartTotal": 485,
@@ -1072,7 +1072,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 76,
+      "latencyMs": 40,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -1102,7 +1102,7 @@
         "search_restaurants",
         "search_restaurants"
       ],
-      "latencyMs": 59,
+      "latencyMs": 35,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -1127,7 +1127,7 @@
       "toolsUsed": [
         "view_cart"
       ],
-      "latencyMs": 22,
+      "latencyMs": 24,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,
@@ -1156,7 +1156,7 @@
       "toolsUsed": [
         "search_restaurants"
       ],
-      "latencyMs": 36,
+      "latencyMs": 38,
       "ordersCreated": 0,
       "cartItemCount": 0,
       "cartTotal": 0,

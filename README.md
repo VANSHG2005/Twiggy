@@ -95,7 +95,7 @@ See [`.env.example`](./.env.example). Key variables:
 | `HIGH_VALUE_ORDER_THRESHOLD_INR` | `2000` | Secondary confirmation threshold |
 | `CONFIRMATION_TTL_MINUTES` | `10` | Confirmation ID TTL |
 | `ORDER_SIMULATOR_INTERVAL_MS` | `15000` | Status transition interval |
-| `EVAL_TOKEN_ENABLED` | `true` | Enables `POST /api/eval/token` |
+| `EVAL_TOKEN_ENABLED` | `true` in dev/test, `false` in prod/Compose | Enables `POST /api/eval/token` (opt-in in production) |
 | `LLM_PROVIDER` | `auto` | `gemini` \| `openrouter` \| `openai` \| `deterministic` |
 
 Never commit `.env` or real API keys.
@@ -166,7 +166,7 @@ Select **Streamable HTTP**, set URL to `http://localhost:4001/mcp` (or `http://l
 | `POST /api/genie/chat`, `POST /api/genie/chat/stream` | Genie AI chat & SSE stream |
 | `GET /api/genie/conversations` | Persisted chat history |
 | `GET /api/preferences` | Re-validated order-history usuals |
-| `GET/POST /api/groups`, `GET/POST /api/groups/:codeOrId/*` | Group orders |
+| `GET/POST /api/groups`, `POST /api/groups/:codeOrId/preview`, `POST /api/groups/:codeOrId/place` | Group orders (using real single-use `confirmationId`) |
 
 ## Running Tests
 

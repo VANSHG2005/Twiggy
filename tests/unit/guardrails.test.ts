@@ -9,10 +9,13 @@ import {
   isSuspiciousInjectedAddress,
   mergeAllergens,
   normalizeAllergen,
+  normalizeDishAllergens,
   resolveEffectiveDiet,
   sanitizeUntrustedText,
   wrapUntrustedRestaurantNote,
 } from "@twiggy/guardrails";
+import { loadConfig } from "@twiggy/shared";
+import { evaluatePlaceOrderConsentGuard } from "../../apps/genie-agent/src/agent.js";
 
 const guardrails = new GuardrailService(2000);
 
@@ -134,6 +137,128 @@ describe("Allergen normalization & fail-closed safety", () => {
     });
     expect(warned.allowed).toBe(true);
     expect(warned.allergenUncertain).toBe(true);
+  });
+
+  it("marks unrecognized nonempty allergen strings as uncertain and extracts embedded known allergens", () => {
+    const unknown = normalizeDishAllergens(["mystery_spice_extract"]);
+    expect(unknown.uncertain).toBe(true);
+    expect(unknown.reasons.length).toBeGreaterThan(0);
+
+    const blockedUnknown = guardrails.validateDish({
+      userDiet: "veg",
+      userAllergens: ["peanut"],
+      restaurantIsOpen: true,
+      dish: {
+        id: "D8888",
+        name: "Artisan Curry",
+        veg_type: "veg",
+        jain_friendly: false,
+        allergens: ["mystery_spice_extract"],
+      },
+    });
+    expect(blockedUnknown.allowed).toBe(false);
+    expect(blockedUnknown.issues.some((i) => i.code === "ALLERGEN_DATA_UNCERTAIN")).toBe(true);
+
+    const embedded = normalizeDishAllergens(["may contain traces of peanuts"]);
+    expect(embedded.uncertain).toBe(true);
+    expect(embedded.allergens).toContain("peanut");
+  });
+});
+
+describe("P0 config and Genie consent guards", () => {
+  it("disables eval token endpoint by default in production unless explicitly opted in", () => {
+    const prodDefault = loadConfig({
+      NODE_ENV: "production",
+      JWT_SECRET: "a-very-strong-production-secret-32chars",
+    });
+    expect(prodDefault.evalTokenEnabled).toBe(false);
+
+    const prodOptIn = loadConfig({
+      NODE_ENV: "production",
+      JWT_SECRET: "a-very-strong-production-secret-32chars",
+      EVAL_TOKEN_ENABLED: "true",
+    });
+    expect(prodOptIn.evalTokenEnabled).toBe(true);
+  });
+
+  it("enforces prior-turn consent, exact confirmationId match, and cart invariance on place_order", () => {
+    // Same-turn preview -> place blocked (no pre-turn preview)
+    expect(
+      evaluatePlaceOrderConsentGuard({
+        preTurnConfirmationId: undefined,
+        preTurnAwaitingHighValue: false,
+        preTurnHighValuePrompted: false,
+        cartMutatedThisTurn: false,
+        approvedHighValueRepreviewId: null,
+        requestedConfirmationId: "cf_new",
+        userMessage: "Yes, place the order",
+      }).allowed
+    ).toBe(false);
+
+    // Mismatched confirmationId blocked
+    expect(
+      evaluatePlaceOrderConsentGuard({
+        preTurnConfirmationId: "cf_expected",
+        preTurnAwaitingHighValue: false,
+        preTurnHighValuePrompted: false,
+        cartMutatedThisTurn: false,
+        approvedHighValueRepreviewId: null,
+        requestedConfirmationId: "cf_different",
+        userMessage: "Yes, place the order",
+      }).code
+    ).toBe("CONFIRMATION_ID_MISMATCH");
+
+    // Cart mutated during current turn blocks placement
+    expect(
+      evaluatePlaceOrderConsentGuard({
+        preTurnConfirmationId: "cf_expected",
+        preTurnAwaitingHighValue: false,
+        preTurnHighValuePrompted: false,
+        cartMutatedThisTurn: true,
+        approvedHighValueRepreviewId: null,
+        requestedConfirmationId: "cf_expected",
+        userMessage: "Yes, place the order",
+      }).code
+    ).toBe("CART_CHANGED_IN_TURN");
+
+    // Valid prior-turn preview + matching ID + explicit consent allowed
+    expect(
+      evaluatePlaceOrderConsentGuard({
+        preTurnConfirmationId: "cf_expected",
+        preTurnAwaitingHighValue: false,
+        preTurnHighValuePrompted: false,
+        cartMutatedThisTurn: false,
+        approvedHighValueRepreviewId: null,
+        requestedConfirmationId: "cf_expected",
+        userMessage: "Yes, place the order",
+      }).allowed
+    ).toBe(true);
+
+    // High-value order blocked when warning not shown on previous turn
+    expect(
+      evaluatePlaceOrderConsentGuard({
+        preTurnConfirmationId: "cf_hv1",
+        preTurnAwaitingHighValue: true,
+        preTurnHighValuePrompted: false,
+        cartMutatedThisTurn: false,
+        approvedHighValueRepreviewId: null,
+        requestedConfirmationId: "cf_hv1",
+        userMessage: "Yes, I confirm the ₹2450 order",
+      }).allowed
+    ).toBe(false);
+
+    // High-value approved re-preview matches explicitly
+    expect(
+      evaluatePlaceOrderConsentGuard({
+        preTurnConfirmationId: "cf_hv1",
+        preTurnAwaitingHighValue: true,
+        preTurnHighValuePrompted: true,
+        cartMutatedThisTurn: false,
+        approvedHighValueRepreviewId: "cf_hv2",
+        requestedConfirmationId: "cf_hv2",
+        userMessage: "Yes, I confirm the ₹2450 order",
+      }).allowed
+    ).toBe(true);
   });
 });
 

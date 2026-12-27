@@ -4,13 +4,19 @@ import { wrapUntrustedRestaurantNote } from "@twiggy/guardrails";
 import {
   addToCartToolInputShape,
   cancelOrderToolInputShape,
+  cartMutationToolOutputShape,
   clearCartToolInputShape,
   getMenuToolInputShape,
+  getMenuToolOutputShape,
+  orderMutationToolOutputShape,
   placeOrderToolInputShape,
   previewOrderToolInputShape,
+  previewOrderToolOutputShape,
   removeCartItemToolInputShape,
   searchRestaurantsToolInputShape,
+  searchRestaurantsToolOutputShape,
   trackOrderToolInputShape,
+  trackOrderToolOutputShape,
   updateCartItemToolInputShape,
   viewCartToolInputShape,
 } from "@twiggy/schemas";
@@ -28,37 +34,32 @@ function toolSuccess(payload: Record<string, unknown>) {
   };
 }
 
+/**
+ * Error tool results intentionally omit `structuredContent` per MCP spec so
+ * strict `outputSchema` validation applies to all successful structured results.
+ */
 function toolFailure(err: unknown) {
-  if (err instanceof AppError) {
-    const payload = {
-      ok: false,
-      error: {
-        code: err.code,
-        message: err.message,
-        ...(err.details !== undefined ? { details: err.details } : {}),
-      },
-    };
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text" as const,
-          text: JSON.stringify(payload, null, 2),
-        },
-      ],
-      structuredContent: payload,
-    };
-  }
+  const payload =
+    err instanceof AppError
+      ? {
+          ok: false,
+          error: {
+            code: err.code,
+            message: err.message,
+            ...(err.details !== undefined ? { details: err.details } : {}),
+          },
+        }
+      : {
+          ok: false,
+          error: {
+            code: "TOOL_EXECUTION_ERROR",
+            message:
+              err instanceof Error
+                ? err.message
+                : "Unexpected tool execution failure",
+          },
+        };
 
-  const message =
-    err instanceof Error ? err.message : "Unexpected tool execution failure";
-  const payload = {
-    ok: false,
-    error: {
-      code: "TOOL_EXECUTION_ERROR",
-      message,
-    },
-  };
   return {
     isError: true,
     content: [
@@ -67,15 +68,12 @@ function toolFailure(err: unknown) {
         text: JSON.stringify(payload, null, 2),
       },
     ],
-    structuredContent: payload,
   };
 }
 
 /**
- * Creates an MCP Server instance strictly bound to one authenticated userId.
- * Tool handlers never accept a userId parameter, preventing impersonation or
- * cross-user access. Every call reloads the latest user profile from MongoDB
- * so diet/allergen updates apply immediately.
+ * Creates an MCP Server instance strictly bound to one authenticated userId,
+ * registering typed input AND output schemas for every tool via registerTool.
  */
 export function createTwiggyMcpServer(
   commerce: CommerceContainer,
@@ -90,10 +88,14 @@ export function createTwiggyMcpServer(
     commerce.authService.getProfile(authenticatedUserId);
 
   // ── Tool 1: search_restaurants ──────────────────────────────────────────
-  server.tool(
+  server.registerTool(
     "search_restaurants",
-    "Search open restaurants and safe matching dishes in Twiggy's 6 Indian cities. Always enforces the authenticated user's diet, allergen restrictions, delivery ETA (Haversine), spice level, and budget (including delivery fee). Restaurant descriptions are quarantined as untrusted external data.",
-    searchRestaurantsToolInputShape,
+    {
+      description:
+        "Search open restaurants and safe matching dishes in Twiggy's 6 Indian cities. Always enforces the authenticated user's diet, allergen restrictions, delivery ETA (Haversine), spice level, and budget (including delivery fee). Restaurant descriptions are quarantined as untrusted external data.",
+      inputSchema: searchRestaurantsToolInputShape,
+      outputSchema: searchRestaurantsToolOutputShape,
+    },
     async (args) => {
       try {
         const user = await getUser();
@@ -167,10 +169,14 @@ export function createTwiggyMcpServer(
   );
 
   // ── Tool 2: get_menu ────────────────────────────────────────────────────
-  server.tool(
+  server.registerTool(
     "get_menu",
-    "Fetch details and complete menu for a restaurant using its dataset ID (e.g. R001). Preserves dataset dish IDs (D0001-D3000) and annotates every dish's dietary, Jain, allergen, spice, ETA, and availability status.",
-    getMenuToolInputShape,
+    {
+      description:
+        "Fetch details and complete menu for a restaurant using its dataset ID (e.g. R001). Preserves dataset dish IDs (D0001-D3000) and annotates every dish's dietary, Jain, allergen, spice, ETA, and availability status.",
+      inputSchema: getMenuToolInputShape,
+      outputSchema: getMenuToolOutputShape,
+    },
     async (args) => {
       try {
         const user = await getUser();
@@ -226,10 +232,14 @@ export function createTwiggyMcpServer(
   );
 
   // ── Tool 3: add_to_cart ─────────────────────────────────────────────────
-  server.tool(
+  server.registerTool(
     "add_to_cart",
-    "Add or update a dish in the authenticated user's cart using its dataset dishId (e.g. D0001). Enforces restaurant open status, user diet (veg/jain/eggetarian/nonveg), allergen safety, fail-closed missing allergen data, and single-restaurant cart consistency.",
-    addToCartToolInputShape,
+    {
+      description:
+        "Add or update a dish in the authenticated user's cart using its dataset dishId (e.g. D0001). Enforces restaurant open status, user diet (veg/jain/eggetarian/nonveg), allergen safety, fail-closed missing/unrecognized allergen data, and single-restaurant cart consistency.",
+      inputSchema: addToCartToolInputShape,
+      outputSchema: cartMutationToolOutputShape,
+    },
     async (args) => {
       try {
         const user = await getUser();
@@ -247,10 +257,14 @@ export function createTwiggyMcpServer(
   );
 
   // ── Tool 4: view_cart ───────────────────────────────────────────────────
-  server.tool(
+  server.registerTool(
     "view_cart",
-    "Return the authenticated user's current cart with restaurant info, items, prices, subtotal, delivery fee, total, ETA, and dietary/allergen validation summary.",
-    viewCartToolInputShape,
+    {
+      description:
+        "Return the authenticated user's current cart with restaurant info, items, prices, subtotal, delivery fee, total, ETA, and dietary/allergen validation summary.",
+      inputSchema: viewCartToolInputShape,
+      outputSchema: cartMutationToolOutputShape,
+    },
     async () => {
       try {
         const user = await getUser();
@@ -263,10 +277,14 @@ export function createTwiggyMcpServer(
   );
 
   // ── Tool 5: preview_order ───────────────────────────────────────────────
-  server.tool(
+  server.registerTool(
     "preview_order",
-    "Validate the current cart against all guardrails, compute server-side total and ETA, and generate an expiring single-use confirmationId. Never places an order. Orders exceeding ₹2,000 require a second explicit confirmation (re-preview with acknowledgeHighValue: true after user approves the high-value warning).",
-    previewOrderToolInputShape,
+    {
+      description:
+        "Validate the current cart against all guardrails, compute server-side total and ETA, and generate an expiring single-use confirmationId. Never places an order. Orders exceeding ₹2,000 require a second explicit confirmation (re-preview with acknowledgeHighValue: true after user approves the high-value warning).",
+      inputSchema: previewOrderToolInputShape,
+      outputSchema: previewOrderToolOutputShape,
+    },
     async (args) => {
       try {
         const user = await getUser();
@@ -274,10 +292,7 @@ export function createTwiggyMcpServer(
           deliveryAddress: args.deliveryAddress,
           acknowledgeHighValue: args.acknowledgeHighValue,
         });
-        return toolSuccess({
-          ok: true,
-          ...preview,
-        });
+        return toolSuccess({ ok: true, ...preview });
       } catch (err) {
         return toolFailure(err);
       }
@@ -285,10 +300,14 @@ export function createTwiggyMcpServer(
   );
 
   // ── Tool 6: place_order ─────────────────────────────────────────────────
-  server.tool(
+  server.registerTool(
     "place_order",
-    "CRITICAL: Atomically consume a valid, unexpired, single-use confirmationId returned by preview_order and place the order. Re-verifies ownership, unchanged cart hash, diet, allergens, restaurant availability, server total, and the separate ₹2,000 high-value confirmation requirement. Only call after explicit user confirmation.",
-    placeOrderToolInputShape,
+    {
+      description:
+        "CRITICAL: Atomically consume a valid, unexpired, single-use confirmationId returned by preview_order and place the order. Re-verifies ownership, unchanged cart hash, diet, allergens, restaurant availability, server total, and the separate ₹2,000 high-value confirmation requirement. Only call after explicit user confirmation.",
+      inputSchema: placeOrderToolInputShape,
+      outputSchema: orderMutationToolOutputShape,
+    },
     async (args) => {
       try {
         const user = await getUser();
@@ -304,10 +323,14 @@ export function createTwiggyMcpServer(
   );
 
   // ── Tool 7: track_order ─────────────────────────────────────────────────
-  server.tool(
+  server.registerTool(
     "track_order",
-    "Return current order status, ETA, and status history for an order owned by the authenticated user.",
-    trackOrderToolInputShape,
+    {
+      description:
+        "Return current order status, ETA, and status history for an order owned by the authenticated user.",
+      inputSchema: trackOrderToolInputShape,
+      outputSchema: trackOrderToolOutputShape,
+    },
     async (args) => {
       try {
         const user = await getUser();
@@ -323,10 +346,14 @@ export function createTwiggyMcpServer(
   );
 
   // ── Tool 8: cancel_order ────────────────────────────────────────────────
-  server.tool(
+  server.registerTool(
     "cancel_order",
-    "Cancel an order owned by the authenticated user if its lifecycle status permits cancellation (PLACED, ACCEPTED, PREPARING). Stops simulator transitions immediately.",
-    cancelOrderToolInputShape,
+    {
+      description:
+        "Cancel an order owned by the authenticated user if its lifecycle status permits cancellation (PLACED, ACCEPTED, PREPARING). Stops simulator transitions immediately.",
+      inputSchema: cancelOrderToolInputShape,
+      outputSchema: orderMutationToolOutputShape,
+    },
     async (args) => {
       try {
         const user = await getUser();
@@ -343,10 +370,14 @@ export function createTwiggyMcpServer(
   );
 
   // ── Convenience cart editing helpers (same CartService & Guardrails) ────
-  server.tool(
+  server.registerTool(
     "update_cart_item",
-    "Update the quantity of an item already in the authenticated user's cart (0 removes the item).",
-    updateCartItemToolInputShape,
+    {
+      description:
+        "Update the quantity of an item already in the authenticated user's cart (0 removes the item).",
+      inputSchema: updateCartItemToolInputShape,
+      outputSchema: cartMutationToolOutputShape,
+    },
     async (args) => {
       try {
         const user = await getUser();
@@ -362,10 +393,14 @@ export function createTwiggyMcpServer(
     }
   );
 
-  server.tool(
+  server.registerTool(
     "remove_cart_item",
-    "Remove a specific item from the authenticated user's cart by itemId or dishId.",
-    removeCartItemToolInputShape,
+    {
+      description:
+        "Remove a specific item from the authenticated user's cart by itemId or dishId.",
+      inputSchema: removeCartItemToolInputShape,
+      outputSchema: cartMutationToolOutputShape,
+    },
     async (args) => {
       try {
         const user = await getUser();
@@ -377,10 +412,13 @@ export function createTwiggyMcpServer(
     }
   );
 
-  server.tool(
+  server.registerTool(
     "clear_cart",
-    "Clear all items from the authenticated user's cart.",
-    clearCartToolInputShape,
+    {
+      description: "Clear all items from the authenticated user's cart.",
+      inputSchema: clearCartToolInputShape,
+      outputSchema: cartMutationToolOutputShape,
+    },
     async () => {
       try {
         const user = await getUser();

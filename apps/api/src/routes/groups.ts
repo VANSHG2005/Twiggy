@@ -57,15 +57,31 @@ export function createGroupsRouter(
     }
   });
 
+  router.post("/:codeOrId/preview", async (req, res, next) => {
+    try {
+      const parsed = z
+        .object({ acknowledgeHighValue: z.boolean().optional().default(false) })
+        .parse(req.body ?? {});
+      const preview = await groupOrderService.previewGroupOrder(
+        req.user!,
+        req.params.codeOrId,
+        parsed
+      );
+      res.json(preview);
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.post("/:codeOrId/place", async (req, res, next) => {
     try {
       const parsed = z
-        .object({ highValueConfirmed: z.boolean().optional().default(false) })
+        .object({ confirmationId: z.string().trim().min(6).max(120) })
         .parse(req.body ?? {});
       const order = await groupOrderService.placeGroupOrder(
         req.user!,
         req.params.codeOrId,
-        parsed.highValueConfirmed
+        parsed.confirmationId
       );
       res.status(201).json({ order });
     } catch (err) {

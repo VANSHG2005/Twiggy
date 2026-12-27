@@ -78,16 +78,26 @@ export default function GroupsPage() {
   const handlePlace = async () => {
     if (!activeGroup) return;
     setError(null);
-    const highValue = activeGroup.total > 2000;
-    const confirmed = window.confirm(
-      highValue
-        ? `This group order totals ${formatINR(activeGroup.total)} (above ₹2,000). Confirm final placement?`
-        : `Place group order "${activeGroup.title}" for ${formatINR(activeGroup.total)}?`
-    );
-    if (!confirmed) return;
     setBusy(true);
     try {
-      const { order } = await api.placeGroup(activeGroup.groupId, highValue);
+      const preview1 = await api.previewGroup(activeGroup.groupId, false);
+      let finalConfId = preview1.confirmationId;
+
+      if (preview1.requiresHighValueConfirmation) {
+        const ack = window.confirm(
+          `This group order totals ${formatINR(preview1.total)}, exceeding ₹${preview1.highValueThresholdInr.toLocaleString("en-IN")}. Acknowledge this high-value total?`
+        );
+        if (!ack) return;
+        const preview2 = await api.previewGroup(activeGroup.groupId, true);
+        finalConfId = preview2.confirmationId;
+      }
+
+      const confirmed = window.confirm(
+        `Place group order "${activeGroup.title}" for ${formatINR(preview1.total)}? (ETA ~${preview1.etaMinutes} min)`
+      );
+      if (!confirmed) return;
+
+      const { order } = await api.placeGroup(activeGroup.groupId, finalConfId);
       setNotice(`Group order placed! Tracking ID: ${order.orderId}`);
       const { group } = await api.getGroup(activeGroup.groupId);
       setActiveGroup(group);

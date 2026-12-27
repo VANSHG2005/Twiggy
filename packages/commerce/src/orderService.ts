@@ -5,6 +5,8 @@ import {
   OrderConfirmationModel,
   OrderModel,
   RestaurantModel,
+  runInTransactionOrFallback,
+  type ClientSession,
   type ICart,
   type ICartItem,
   type IDish,
@@ -52,7 +54,13 @@ export function toOrderDTO(doc: IOrder): OrderDTO {
     deliveryFee: doc.deliveryFee,
     total: doc.total,
     deliveryAddress: doc.deliveryAddress,
-    eta: { ...doc.eta },
+    eta: {
+      prepMinutes: doc.eta.prepMinutes,
+      travelMinutes: doc.eta.travelMinutes,
+      distanceKm: doc.eta.distanceKm,
+      totalEtaMinutes: doc.eta.totalEtaMinutes,
+      deliverySpeedKmh: doc.eta.deliverySpeedKmh,
+    },
     status: doc.status,
     statusHistory: doc.statusHistory.map((h) => ({
       status: h.status,
@@ -385,7 +393,13 @@ export class OrderService {
       total: conf.total,
       deliveryAddress: conf.deliveryAddress,
       etaMinutes: conf.eta.totalEtaMinutes,
-      eta: { ...conf.eta },
+      eta: {
+        prepMinutes: conf.eta.prepMinutes,
+        travelMinutes: conf.eta.travelMinutes,
+        distanceKm: conf.eta.distanceKm,
+        totalEtaMinutes: conf.eta.totalEtaMinutes,
+        deliverySpeedKmh: conf.eta.deliverySpeedKmh,
+      },
       requiresHighValueConfirmation: true,
       highValueThresholdInr: this.guardrails.getHighValueThreshold(),
       highValueAcknowledged: true,
@@ -494,82 +508,111 @@ export class OrderService {
       );
     }
 
-    // Atomic single-use consumption to block replay & concurrent double-ordering
-    const consumed = await OrderConfirmationModel.findOneAndUpdate(
-      {
-        confirmationId,
-        userId: user.id,
-        consumedAt: null,
-        expiresAt: { $gt: new Date() },
-        cartHash: currentCartHash,
-        ...(requiresHighValue ? { highValueAcknowledged: true } : {}),
-      },
-      { $set: { consumedAt: new Date() } },
-      { new: true }
-    );
-
-    if (!consumed) {
-      throw AppError.conflict(
-        "CONFIRMATION_ALREADY_CONSUMED",
-        "Confirmation could not be consumed (expired, altered, or already used)."
-      );
-    }
-
     const orderId = `TWG-${Date.now().toString(36).toUpperCase()}-${crypto
       .randomBytes(3)
       .toString("hex")
       .toUpperCase()}`;
     const now = new Date();
+    const orderPayload = {
+      orderId,
+      userId: user.id,
+      restaurantId: restaurant.id,
+      restaurantName: restaurant.name,
+      restaurantCity: restaurant.city,
+      items: authoritativeItems,
+      subtotal,
+      deliveryFee,
+      total,
+      deliveryAddress: conf.deliveryAddress,
+      eta,
+      status: "PLACED" as const,
+      statusHistory: [
+        {
+          status: "PLACED" as const,
+          timestamp: now,
+          note: "Order placed after server-side confirmation & guardrail verification.",
+        },
+      ],
+      confirmationId,
+      lastTransitionAt: now,
+    };
 
-    let created: IOrder;
-    try {
-      created = await OrderModel.create({
-        orderId,
-        userId: user.id,
-        restaurantId: restaurant.id,
-        restaurantName: restaurant.name,
-        restaurantCity: restaurant.city,
-        items: authoritativeItems,
-        subtotal,
-        deliveryFee,
-        total,
-        deliveryAddress: conf.deliveryAddress,
-        eta,
-        status: "PLACED",
-        statusHistory: [
-          {
-            status: "PLACED",
-            timestamp: now,
-            note: "Order placed after server-side confirmation & guardrail verification.",
-          },
-        ],
-        confirmationId,
-        lastTransitionAt: now,
-      });
-    } catch (err) {
-      // Roll back consumption only if order creation failed for non-duplicate reasons
-      const mongoErr = err as { code?: number };
-      if (mongoErr?.code !== 11000) {
-        await OrderConfirmationModel.updateOne(
-          { confirmationId, userId: user.id },
-          { $set: { consumedAt: null } }
+    const consumeFilter = {
+      confirmationId,
+      userId: user.id,
+      consumedAt: null,
+      expiresAt: { $gt: now },
+      cartHash: currentCartHash,
+      ...(requiresHighValue ? { highValueAcknowledged: true } : {}),
+    };
+
+    const clearCartUpdate = {
+      $set: {
+        restaurantId: null,
+        items: [],
+        subtotal: 0,
+        deliveryFee: 0,
+        total: 0,
+      },
+    };
+
+    // Execute confirmation consumption, order creation, and cart clearing
+    // atomically inside a MongoDB ACID transaction when supported (replica set
+    // or mongos); on standalone instances fall back to atomic conditional
+    // consume with compensating rollback on failure.
+    const consumeAndCreate = async (session: ClientSession | null): Promise<IOrder> => {
+      const opts = session ? { new: true, session } : { new: true };
+      const consumed = await OrderConfirmationModel.findOneAndUpdate(
+        consumeFilter,
+        { $set: { consumedAt: now } },
+        opts
+      );
+
+      if (!consumed) {
+        throw AppError.conflict(
+          "CONFIRMATION_ALREADY_CONSUMED",
+          "Confirmation could not be consumed (expired, altered, or already used)."
         );
       }
-      throw err;
-    }
 
-    // Clear the user's cart after successful order creation
-    await CartModel.updateOne(
-      { userId: user.id },
-      {
-        $set: {
-          restaurantId: null,
-          items: [],
-          subtotal: 0,
-          deliveryFee: 0,
-          total: 0,
-        },
+      if (session) {
+        const [createdDoc] = await OrderModel.create([orderPayload], { session });
+        await CartModel.updateOne({ userId: user.id }, clearCartUpdate, {
+          session,
+        });
+        return createdDoc;
       }
+
+      let createdDoc: IOrder;
+      try {
+        createdDoc = await OrderModel.create(orderPayload);
+      } catch (err) {
+        const mongoErr = err as { code?: number };
+        if (mongoErr?.code !== 11000) {
+          await OrderConfirmationModel.updateOne(
+            { confirmationId, userId: user.id },
+            { $set: { consumedAt: null } }
+          );
+          throw err;
+        }
+        throw AppError.conflict(
+          "CONFIRMATION_ALREADY_CONSUMED",
+          "An order has already been created for this confirmationId."
+        );
+      }
+
+      try {
+        await CartModel.updateOne({ userId: user.id }, clearCartUpdate);
+      } catch {
+        // Order already persisted atomically; do not throw or mask placed order.
+        // Client/recovery can safely inspect order history via confirmationId.
+      }
+      return createdDoc;
+    };
+
+    const { result: created } = await runInTransactionOrFallback(
+      (session) => consumeAndCreate(session),
+      () => consumeAndCreate(null)
     );
 
     const dto = toOrderDTO(created);
