@@ -29,6 +29,8 @@ export function createApiApp(opts: CreateApiAppOptions): Express {
   const app = express();
 
   app.disable("x-powered-by");
+  // Required behind Render / Nginx reverse proxies so express-rate-limit uses real client IPs
+  app.set("trust proxy", 1);
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: "cross-origin" },
@@ -85,6 +87,15 @@ export function createApiApp(opts: CreateApiAppOptions): Express {
     });
     app.use("/api", limiter);
   }
+
+  app.get("/", (_req, res) => {
+    res.json({
+      status: "ok",
+      service: "twiggy-api",
+      health: "/health",
+      mcp: "/mcp",
+    });
+  });
 
   app.get("/health", (_req, res) => {
     const dbOk = isDatabaseConnected();
